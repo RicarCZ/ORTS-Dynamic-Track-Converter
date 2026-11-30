@@ -220,7 +220,7 @@ namespace MstsDynamicTrackConverter
             //  - bod s přesně 5 hodnotami = (x,y,z,u,v); bod s jiným počtem hodnot se
             //    nenačte a DynaTrax použije znovu hodnoty předchozího bodu (stav x,y,z,u,v
             //    se nuluje jen na začátku řádku profile=, ne na každém [MATERIÁLU]),
-            //  - "." hned za bodem ukončuje pás,
+            //  - "." hned za bodem ukončuje pás; změna [MATERIÁLU] bez tečky pás nepřeruší,
             //  - tag [JMENO,uscale,vscale,uoffset,voffset] - nepovinné parametry přepisují
             //    opakování materiálu a přidávají posun UV,
             //  - uscale > 0: U = délka/uscale + uoffset, V = v + voffset (u z bodu se ignoruje),
@@ -228,6 +228,7 @@ namespace MstsDynamicTrackConverter
             //  - do Shape se zapisuje (U, 1 - V).
             MatchCollection tags = Regex.Matches(geometry, @"\[([^\]]+)\]");
             float px = 0f, py = 0f, pz = 0f, pu = 0f, pv = 0f;
+            DppVertex prevLast = null; DppPrimitive prevPrim = null;
             for (int i = 0; i < tags.Count; i++)
             {
                 List<string> tagArgs = SplitCsv(tags[i].Groups[1].Value);
@@ -283,10 +284,39 @@ namespace MstsDynamicTrackConverter
                     // "." hned za bodem ukončuje pás.
                     int after = tm.Index + tm.Length;
                     if (after < part.Length && part[after] == '.') v.BreakAfter = true;
+
+                    // Změna materiálu bez tečky pás NEpřeruší (DynaTrax processMesh spojí
+                    // každý bod s následujícím, pokud nemá endflag). Plocha mezi posledním
+                    // bodem předchozího [MATERIÁLU] a prvním bodem tohoto dostane materiál
+                    // prvního z nich; druhý bod si ponechá UV pravidla svého materiálu.
+                    if (t == 0 && prevLast != null && !prevLast.BreakAfter)
+                    {
+                        DppPrimitive bridge = CloneLegacyPrimitiveSettings(prevPrim);
+                        bridge.Id = prevPrim.Id + "_join" + i.ToString(Inv);
+                        DppVertex a = prevLast.Clone(); a.BreakAfter = false;
+                        DppVertex b = v.Clone(); b.BreakAfter = false;
+                        b.HasUvRule = true;
+                        b.UvRepeatA = prim.RepeatA; b.UvRepeatB = prim.RepeatB; b.UvInvertAlongV = prim.InvertAlongV;
+                        bridge.Vertices.Add(a); bridge.Vertices.Add(b);
+                        group.Primitives.Add(bridge);
+                    }
                     prim.Vertices.Add(v);
                 }
                 if (prim.Vertices.Count >= 2) group.Primitives.Add(prim);
+                if (prim.Vertices.Count > 0) { prevLast = prim.Vertices[prim.Vertices.Count - 1]; prevPrim = prim; }
             }
+        }
+
+        private static DppPrimitive CloneLegacyPrimitiveSettings(DppPrimitive s)
+        {
+            DppPrimitive p = new DppPrimitive();
+            p.MaterialRef = s.MaterialRef;
+            p.Kind = s.Kind; p.HasKind = s.HasKind;
+            p.SubType = s.SubType; p.HasSubType = s.HasSubType;
+            p.RepeatA = s.RepeatA; p.RepeatB = s.RepeatB; p.InvertAlongV = s.InvertAlongV;
+            p.LegacySeg = s.LegacySeg;
+            p.TessellationAngle = s.TessellationAngle; p.Param35 = s.Param35; p.Param36 = s.Param36;
+            return p;
         }
 
         private static Dictionary<string, LegacyMaterial> ParseMaterials(string text)

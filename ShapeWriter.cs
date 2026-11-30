@@ -659,6 +659,12 @@ namespace MstsDynamicTrackConverter
 
         private static MeshVertex TransformProfileUv(DppVertex v, PathSample p, double duPerMeter, double dvPerMeter, DppMaterial mat)
         {
+            if (v.HasUvRule)
+            {
+                duPerMeter = (!float.IsNaN(v.UvRepeatA) && v.UvRepeatA > 0.0001f) ? 1.0 / v.UvRepeatA : 0.0;
+                dvPerMeter = (!float.IsNaN(v.UvRepeatB) && v.UvRepeatB > 0.0001f) ? 1.0 / v.UvRepeatB : 0.0;
+                if (v.UvInvertAlongV) dvPerMeter = -dvPerMeter;
+            }
             double c=Math.Cos(p.Heading), s=Math.Sin(p.Heading);
             double ox=v.X*c-v.Z*s;
             double oz=v.Z*c+v.X*s;

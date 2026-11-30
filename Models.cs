@@ -144,6 +144,11 @@ namespace MstsDynamicTrackConverter
         public float U, V;
         public bool HasUv;
         public bool BreakAfter;
+        // Staré .profile: bod spojovací plochy mezi dvěma [MATERIÁLY] si nese UV pravidla
+        // svého vlastního materiálu (DynaTrax počítá UV každého bodu podle jeho materiálu).
+        public bool HasUvRule;
+        public float UvRepeatA = float.NaN, UvRepeatB = float.NaN;
+        public bool UvInvertAlongV;
         public DppVertex Clone() { return (DppVertex)MemberwiseClone(); }
     }
 

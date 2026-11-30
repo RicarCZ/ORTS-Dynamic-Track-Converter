@@ -9,6 +9,11 @@ profily zpracovává (parser "extrude", generateCurve a zápis uv_points):
 - bod s přesně 5 hodnotami = (x,y,z,u,v). Bod s jiným počtem hodnot (např. 6 v DB3)
   DynaTrax nenačte a zopakuje předchozí bod - stejně se teď chová i konvertor,
 - tečka hned za bodem "(a)(b).(c)(d)" ukončuje pás,
+- změna [MATERIÁLU] bez tečky pás nepřeruší: mezi posledním bodem předchozího a prvním
+  bodem dalšího materiálu vznikne plocha s materiálem prvního z nich, každý bod si
+  ponechá UV podle svého materiálu (DynaTrax processMesh). Profil
+  DB2_KORIDOR_S_T1_P_1K_TUNNEL_V3_NARROW95 má proto před těmito tagy doplněné tečky,
+  aby vypadal stejně jako dosud (výstup ověřen jako bajtově shodný),
 - tag [MATERIAL,uscale,vscale,uoffset,voffset]: nepovinné parametry přepisují opakování
   textury a přidávají posun UV (dříve tag s parametry skončil chybou),
 - uscale > 0: U = délka/uscale + uoffset, V = v + voffset - hodnota u z bodu se ignoruje
