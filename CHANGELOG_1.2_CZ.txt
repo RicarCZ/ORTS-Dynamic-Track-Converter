@@ -38,6 +38,13 @@ profily zpracovává (parser "extrude", generateCurve a zápis uv_points):
   normály se nenormalizují a zaokrouhlí na 0.001, UV na 0.001. Dříve měla každá hrana
   průřezu vlastní plochou normálu (ostřejší světelné přechody).
 
+- endshape=LOD,[MATERIÁL](x,y,z,u,v)... (čelní plochy) se nově generuje jako v DynaTraxu:
+  na začátku prvního úseku koleje (body v pořadí) a na konci posledního (body v obráceném
+  pořadí), každé 3 body = trojúhelník, UV přímo u,v z bodu, normály stejným kumulativním
+  průměrem jako DynaTrax. Jediná odchylka: kde by DynaTrax zapsal nulovou normálu (endshape
+  na koleji s jediným úsekem), použije se průměr vlastních ploch bodu - OpenRails nulovou
+  normálu nepřijme.
+
 Binární .dpp profily (DynaTrax 0.62) zůstávají beze změny.
 
 Dělení oblouků a přímých u starých .profile - přesně podle DynaTrax 0.52

@@ -220,10 +220,11 @@ namespace MstsDynamicTrackConverter
         public List<DppVertex> LegacyPoints;
         public LegacySegOptions LegacySeg;
         public int LegacyObject = -1;   // index bloku object { } v profilu (DynaTrax síť = LOD + objekt)
+        public bool LegacyEndShape;     // řádek endshape= (čelní plocha na začátku/konci koleje)
         public DppGroup Clone()
         {
             DppGroup g = new DppGroup(); g.Id = Id; g.BaseRef = BaseRef; g.Disabled = Disabled; g.HasDisabled = HasDisabled;
-            g.LegacySeg = LegacySeg; g.LegacyObject = LegacyObject;
+            g.LegacySeg = LegacySeg; g.LegacyObject = LegacyObject; g.LegacyEndShape = LegacyEndShape;
             if (LegacyPoints != null) { g.LegacyPoints = new List<DppVertex>(); foreach (DppVertex v in LegacyPoints) g.LegacyPoints.Add(v.Clone()); }
             foreach (DppPrimitive p in Primitives) g.Primitives.Add(p.Clone());
             return g;

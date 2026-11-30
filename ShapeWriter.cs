@@ -290,15 +290,17 @@ namespace MstsDynamicTrackConverter
         private static void AddLegacyObject052(Dictionary<string,MeshPrimitive> meshes, Dictionary<string,DppMaterial> materials, List<DppGroup> groups, DynTrackRecord track, DppLod lod)
         {
             List<DppVertex> pts = new List<DppVertex>();
-            foreach (DppGroup g in groups) pts.AddRange(g.LegacyPoints);
+            List<DppVertex> caps = new List<DppVertex>();
+            foreach (DppGroup g in groups) (g.LegacyEndShape ? caps : pts).AddRange(g.LegacyPoints);
             int K = pts.Count;
-            if (K < 2) return;
+            if (K == 0) return; // DynaTrax: bez bodů profilu se negeneruje ani endshape
             LegacySegOptions seg = groups[0].LegacySeg ?? new LegacySegOptions();
             List<PathSample> path = WorldScanner.BuildPathDynaTrax052(track, seg, seg.DegradeAt(lod.LegacyIndex), lod.LegacyIndex == 0);
             if (path.Count < 2) throw new InvalidOperationException(Localizer.T("Dynamic Track nemá použitelnou délku."));
 
             Dictionary<string,DppMaterial> mats = new Dictionary<string,DppMaterial>(StringComparer.OrdinalIgnoreCase);
-            foreach (DppVertex v in pts)
+            List<DppVertex> allPts = new List<DppVertex>(pts); allPts.AddRange(caps);
+            foreach (DppVertex v in allPts)
             {
                 if (mats.ContainsKey(v.LegacyMaterial)) continue;
                 DppMaterial m;
@@ -327,8 +329,11 @@ namespace MstsDynamicTrackConverter
 
             List<Vec3> P = new List<Vec3>();
             List<double> U = new List<double>(), V = new List<double>();
+            List<DppVertex> meta = new List<DppVertex>();   // bod sítě: materiál, vtx_state, endflag
+            List<bool> endFlag = new List<bool>();
             List<LegacyFace052> faces = new List<LegacyFace052>();
-            for (int s = 0; s + 1 < sectionStart.Count; s++)
+            int sectionCount = sectionStart.Count - 1;
+            for (int s = 0; s < sectionCount; s++)
             {
                 int a = sectionStart[s], rings = sectionStart[s + 1] - a;
                 int baseIndex = P.Count;
@@ -336,10 +341,7 @@ namespace MstsDynamicTrackConverter
                     for (int k = 0; k < K; k++)
                     {
                         PathSample sample = seam[k] ? ext[a + r] : path[a + r];
-                        MeshVertex mv = TransformProfileUv(pts[k], sample, 0.0, 0.0, null);
-                        P.Add(mv.P);
-                        U.Add(Math.Round((double)(float)mv.U, 3));
-                        V.Add(1.0 - Math.Round((double)(float)(1.0 - mv.V), 3));
+                        AddLegacyPoint052(P, U, V, meta, endFlag, pts[k], sample, pts[k].BreakAfter);
                     }
                 for (int r = 0; r + 1 < rings; r++)
                     for (int k = 0; k + 1 < K; k++)
@@ -349,6 +351,13 @@ namespace MstsDynamicTrackConverter
                         faces.Add(MakeFace052(a0, a1, b0, Vec3.Sub(P[a1], P[a0]), Vec3.Sub(P[b0], P[a0]), pts[k]));
                         faces.Add(MakeFace052(a1, b1, b0, Vec3.Sub(P[b1], P[b0]), Vec3.Sub(P[b1], P[a1]), pts[k]));
                     }
+
+                // endshape: začátek koleje za řezy prvního úseku (body v pořadí), konec koleje
+                // za řezy posledního úseku (body v obráceném pořadí). Každé 3 body = trojúhelník.
+                if (caps.Count > 0 && s == 0)
+                    AddLegacyCap052(P, U, V, meta, endFlag, faces, caps, path[a], false);
+                if (caps.Count > 0 && s == sectionCount - 1)
+                    AddLegacyCap052(P, U, V, meta, endFlag, faces, caps, path[a + rings - 1], true);
             }
 
             // Normály bodů - kumulativní průměr podle processMesh.
@@ -363,14 +372,26 @@ namespace MstsDynamicTrackConverter
             float sx = 0f, sy = 0f, sz = 0f; int cnt = 0; int prevVtx = 0;
             for (int i = 0; i < P.Count; i++)
             {
-                DppVertex pt = pts[i % K];
+                DppVertex pt = meta[i];
                 if (touching[i] != null)
                     foreach (int f in touching[i])
                         if (faces[f].VtxState == pt.LegacyVtxState) { sx += faces[f].NX; sy += faces[f].NY; sz += faces[f].NZ; cnt++; }
                 N[i] = cnt > 0
                     ? new Vec3(Math.Round((double)(sx / (float)cnt), 3), Math.Round((double)(sy / (float)cnt), 3), Math.Round((double)(sz / (float)cnt), 3))
                     : new Vec3(0, 1, 0);
-                if (pt.BreakAfter || pt.LegacyVtxState != prevVtx) { sx = 0f; sy = 0f; sz = 0f; cnt = 0; }
+                if (N[i].X == 0 && N[i].Y == 0 && N[i].Z == 0)
+                {
+                    // DynaTrax by zde zapsal nulovou normálu (např. endshape na koleji s jediným
+                    // úsekem: začátek a konec jdou v síti za sebou a +Z/-Z se vyruší). OpenRails
+                    // nulovou normálu nepřijme, proto jen v tomto případě průměr vlastních ploch bodu.
+                    float ox = 0f, oy = 0f, oz = 0f; int oc = 0;
+                    if (touching[i] != null)
+                        foreach (int f in touching[i])
+                            if (faces[f].VtxState == pt.LegacyVtxState) { ox += faces[f].NX; oy += faces[f].NY; oz += faces[f].NZ; oc++; }
+                    N[i] = oc > 0 ? new Vec3(Math.Round((double)(ox / (float)oc), 3), Math.Round((double)(oy / (float)oc), 3), Math.Round((double)(oz / (float)oc), 3)) : new Vec3(0, 1, 0);
+                    if (N[i].X == 0 && N[i].Y == 0 && N[i].Z == 0) N[i] = new Vec3(0, 1, 0);
+                }
+                if (endFlag[i] || pt.LegacyVtxState != prevVtx) { sx = 0f; sy = 0f; sz = 0f; cnt = 0; }
                 prevVtx = pt.LegacyVtxState;
             }
 
@@ -385,10 +406,37 @@ namespace MstsDynamicTrackConverter
             }
         }
 
+        private static void AddLegacyPoint052(List<Vec3> P, List<double> U, List<double> V, List<DppVertex> meta, List<bool> endFlag, DppVertex pt, PathSample sample, bool isEnd)
+        {
+            MeshVertex mv = TransformProfileUv(pt, sample, 0.0, 0.0, null);
+            P.Add(mv.P);
+            U.Add(Math.Round((double)(float)mv.U, 3));
+            V.Add(1.0 - Math.Round((double)(float)(1.0 - mv.V), 3));
+            meta.Add(pt);
+            endFlag.Add(isEnd);
+        }
+
+        private static void AddLegacyCap052(List<Vec3> P, List<double> U, List<double> V, List<DppVertex> meta, List<bool> endFlag, List<LegacyFace052> faces, List<DppVertex> caps, PathSample sample, bool flip)
+        {
+            int start = P.Count;
+            for (int i = 0; i < caps.Count; i++)
+                AddLegacyPoint052(P, U, V, meta, endFlag, caps[flip ? caps.Count - 1 - i : i], sample, false);
+            // processMesh: trojice po sobě jdoucích bodů mimo profil; zbylé 1-2 body se ignorují.
+            for (int t = start; t + 2 < P.Count; t += 3)
+                faces.Add(MakeFace052(t, t + 1, t + 2, Vec3.Sub(P[t + 1], P[t]), Vec3.Sub(P[t + 2], P[t + 1]), meta[t], true));
+        }
+
         private static LegacyFace052 MakeFace052(int a, int b, int c, Vec3 e1, Vec3 e2, DppVertex owner)
+        {
+            return MakeFace052(a, b, c, e1, e2, owner, false);
+        }
+
+        // round6: plochy endshape - DynaTrax zaokrouhlí složky součinu na 6 míst před normalizací.
+        private static LegacyFace052 MakeFace052(int a, int b, int c, Vec3 e1, Vec3 e2, DppVertex owner, bool round6)
         {
             Vec3 n = Vec3.Cross(e1, e2);
             float nx = (float)n.X, ny = (float)n.Y, nz = (float)n.Z;
+            if (round6) { nx = (float)Math.Round((double)nx, 6); ny = (float)Math.Round((double)ny, 6); nz = (float)Math.Round((double)nz, 6); }
             float len = (float)Math.Sqrt(nx * nx + ny * ny + nz * nz);
             if (len == 0f) len = 1f;
             nx /= len; ny /= len; nz /= len;

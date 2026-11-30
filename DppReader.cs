@@ -426,7 +426,7 @@ namespace MstsDynamicTrackConverter
                 DppGroup ng = baseG == null ? new DppGroup() : baseG.Clone();
                 ng.Id = g.Id; ng.BaseRef = g.BaseRef;
                 if (g.HasDisabled) { ng.Disabled = g.Disabled; ng.HasDisabled = true; }
-                if (g.LegacyPoints != null) { ng.LegacyPoints = new List<DppVertex>(); foreach (DppVertex v in g.LegacyPoints) ng.LegacyPoints.Add(v.Clone()); ng.LegacySeg = g.LegacySeg; ng.LegacyObject = g.LegacyObject; }
+                if (g.LegacyPoints != null) { ng.LegacyPoints = new List<DppVertex>(); foreach (DppVertex v in g.LegacyPoints) ng.LegacyPoints.Add(v.Clone()); ng.LegacySeg = g.LegacySeg; ng.LegacyObject = g.LegacyObject; ng.LegacyEndShape = g.LegacyEndShape; }
 
                 foreach (DppPrimitive p in g.Primitives)
                 {

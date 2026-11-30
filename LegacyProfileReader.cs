@@ -91,19 +91,23 @@ namespace MstsDynamicTrackConverter
                 TextBlock ob = objectBlocks[oi];
                 int subObject = (int)ReadDouble(ob.Body, "subobject", 0);
                 LegacySegOptions seg = ResolveSegOptions(fileText, block, objectBlocks, oi);
-                foreach (Match m in Regex.Matches(ob.Body, @"(?im)^\s*profile\s*=\s*(\d+)\s*,\s*(.+?)\s*$"))
+                // profile= i endshape= v pořadí, jak jsou v objektu (pořadí vtx_state v DynaTraxu).
+                foreach (Match m in Regex.Matches(ob.Body, @"(?im)^\s*(profile|endshape)\s*=\s*(\d+)\s*,\s*(.+?)\s*$"))
                 {
+                    bool endShape = m.Groups[1].Value.Equals("endshape", StringComparison.OrdinalIgnoreCase);
                     int lodIndex;
-                    if (!int.TryParse(m.Groups[1].Value, NumberStyles.Integer, Inv, out lodIndex) || lodIndex < 0) continue;
-                    string geometry = ResolveGeometry(m.Groups[2].Value.Trim(), variables);
-                    if (string.IsNullOrEmpty(geometry)) throw new InvalidDataException(string.Format(Inv,Localizer.T("Profil '{0}' odkazuje na neznámou geometrii {1}."),p.Id,m.Groups[2].Value.Trim()));
+                    if (!int.TryParse(m.Groups[2].Value, NumberStyles.Integer, Inv, out lodIndex) || lodIndex < 0) continue;
+                    string geometry = ResolveGeometry(m.Groups[3].Value.Trim(), variables);
+                    if (string.IsNullOrEmpty(geometry)) throw new InvalidDataException(string.Format(Inv,Localizer.T("Profil '{0}' odkazuje na neznámou geometrii {1}."),p.Id,m.Groups[3].Value.Trim()));
 
-                    string groupId = SanitizeId(ob.Id) + "_s" + subObject.ToString(Inv) + "_l" + lodIndex.ToString(Inv) + "_" + groupSerial.ToString(Inv);
+                    string groupId = SanitizeId(ob.Id) + "_s" + subObject.ToString(Inv) + "_l" + lodIndex.ToString(Inv) + (endShape ? "_end" : "") + "_" + groupSerial.ToString(Inv);
                     groupSerial++;
                     DppGroup g = new DppGroup(); g.Id = groupId;
-                    ParseGeometryIntoGroup(geometry, g, materials, seg, ob.Id, vtxStates);
+                    if (endShape) ParseEndShapeIntoGroup(geometry, g, materials, seg, ob.Id, vtxStates);
+                    else ParseGeometryIntoGroup(geometry, g, materials, seg, ob.Id, vtxStates);
                     g.LegacyObject = oi;
-                    if (g.Primitives.Count == 0) throw new InvalidDataException(string.Format(Inv,Localizer.T("Geometrie v profilu '{0}' neobsahuje žádné platné úseky [MATERIAL](...)."),p.Id));
+                    if (endShape) { if (g.LegacyPoints.Count == 0) continue; }
+                    else if (g.Primitives.Count == 0) throw new InvalidDataException(string.Format(Inv,Localizer.T("Geometrie v profilu '{0}' neobsahuje žádné platné úseky [MATERIAL](...)."),p.Id));
                     p.Groups.Add(g);
                     List<string> refs;
                     if (!lodGroups.TryGetValue(lodIndex, out refs)) { refs = new List<string>(); lodGroups[lodIndex] = refs; }
@@ -328,6 +332,49 @@ namespace MstsDynamicTrackConverter
             if (line.Count > 0) line[line.Count - 1].BreakAfter = true;
             group.LegacyPoints = line;
             group.LegacySeg = seg;
+        }
+
+        // endshape=LOD,[MATERIÁL](x,y,z,u,v)... - DynaTrax 0.52 (endShapeTable, generateEnd):
+        //  - bod s 5 hodnotami = (x,y,z,u,v), jiný počet hodnot zopakuje předchozí bod,
+        //  - UV jsou přímo u,v z bodu (parametry tagu ani opakování materiálu se nepoužijí),
+        //  - každé 3 body = 1 trojúhelník, tečky nemají vliv, body nemají endflag.
+        private static void ParseEndShapeIntoGroup(string geometry, DppGroup group, Dictionary<string, LegacyMaterial> materials, LegacySegOptions seg, string objectName, Dictionary<string, int> vtxStates)
+        {
+            List<DppVertex> pts = new List<DppVertex>();
+            float px = 0f, py = 0f, pz = 0f, pu = 0f, pv = 0f;
+            MatchCollection tags = Regex.Matches(geometry, @"\[([^\]]+)\]");
+            for (int i = 0; i < tags.Count; i++)
+            {
+                string matId = SplitCsv(tags[i].Groups[1].Value)[0].Trim();
+                LegacyMaterial lm;
+                if (!materials.TryGetValue(matId, out lm)) throw new InvalidDataException(string.Format(Inv,Localizer.T("Geometrie odkazuje na nedefinovaný materiál [{0}]."),matId));
+                int light = lm.Material.LightMaterial != int.MinValue ? lm.Material.LightMaterial : -5;
+                string vsKey = objectName + "|" + light.ToString(Inv);
+                int vtxState;
+                if (!vtxStates.TryGetValue(vsKey, out vtxState)) { vtxState = vtxStates.Count; vtxStates[vsKey] = vtxState; }
+
+                int start = tags[i].Index + tags[i].Length;
+                int end = i + 1 < tags.Count ? tags[i + 1].Index : geometry.Length;
+                foreach (Match tm in Regex.Matches(geometry.Substring(start, end - start), @"\(([^()]*)\)"))
+                {
+                    List<string> vals = SplitCsv(tm.Groups[1].Value);
+                    if (vals.Count == 5)
+                    {
+                        px = ParseFloat(vals[0], "X"); py = ParseFloat(vals[1], "Y"); pz = ParseFloat(vals[2], "Z");
+                        pu = ParseFloat(vals[3], "U"); pv = ParseFloat(vals[4], "V");
+                    }
+                    else if (vals.Count == 2)
+                        throw new InvalidDataException(string.Format(Inv,Localizer.T("Bod ({0}) odkazuje do tabulky bodů, to zatím není podporováno."),tm.Groups[1].Value));
+                    DppVertex v = new DppVertex();
+                    v.X = px; v.Y = py; v.Z = pz; v.U = pu; v.V = pv; v.HasUv = true;
+                    v.HasUvRule = true; v.UvRepeatA = float.NaN; v.UvRepeatB = float.NaN; v.UvInvertAlongV = false;
+                    v.LegacyMaterial = matId; v.LegacyLight = light; v.LegacyVtxState = vtxState;
+                    pts.Add(v);
+                }
+            }
+            group.LegacyPoints = pts;
+            group.LegacySeg = seg;
+            group.LegacyEndShape = true;
         }
 
         private static DppPrimitive CloneLegacyPrimitiveSettings(DppPrimitive s)
