@@ -31,6 +31,13 @@ profily zpracovává (parser "extrude", generateCurve a zápis uv_points):
   materiálu (např. štěrk měl ZBufMode 3 místo 1, upevnění bez alpha testu, temeno kolejnic
   bez lesku OptSpecular25). Neplatná hodnota je chyba profilu jako v DynaTraxu.
 
+- plochy a normály jako DynaTrax 0.52 (processMesh): síť se generuje po objektech
+  (všechny řádky profile= objektu v jednom řezu), čtyřúhelník se dělí na trojúhelníky
+  (a0,a1,b0) a (a1,b1,b0), normála bodu je průměr normál ploch se stejným vtx_state,
+  sčítaný podél pásu v řezu a nulovaný až po bodu s tečkou nebo při změně vtx_state;
+  normály se nenormalizují a zaokrouhlí na 0.001, UV na 0.001. Dříve měla každá hrana
+  průřezu vlastní plochou normálu (ostřejší světelné přechody).
+
 Binární .dpp profily (DynaTrax 0.62) zůstávají beze změny.
 
 Dělení oblouků a přímých u starých .profile - přesně podle DynaTrax 0.52

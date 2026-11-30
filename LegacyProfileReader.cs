@@ -83,6 +83,9 @@ namespace MstsDynamicTrackConverter
 
             Dictionary<int, List<string>> lodGroups = new Dictionary<int, List<string>>();
             int groupSerial = 0;
+            // DynaTrax getuniquevertexstate(matice objektu, osvětlení): index podle pořadí
+            // prvního použití v tagách [MATERIÁL] vybraného profilu; matice = jméno objektu.
+            Dictionary<string, int> vtxStates = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             for (int oi = 0; oi < objectBlocks.Count; oi++)
             {
                 TextBlock ob = objectBlocks[oi];
@@ -98,7 +101,8 @@ namespace MstsDynamicTrackConverter
                     string groupId = SanitizeId(ob.Id) + "_s" + subObject.ToString(Inv) + "_l" + lodIndex.ToString(Inv) + "_" + groupSerial.ToString(Inv);
                     groupSerial++;
                     DppGroup g = new DppGroup(); g.Id = groupId;
-                    ParseGeometryIntoGroup(geometry, g, materials, seg);
+                    ParseGeometryIntoGroup(geometry, g, materials, seg, ob.Id, vtxStates);
+                    g.LegacyObject = oi;
                     if (g.Primitives.Count == 0) throw new InvalidDataException(string.Format(Inv,Localizer.T("Geometrie v profilu '{0}' neobsahuje žádné platné úseky [MATERIAL](...)."),p.Id));
                     p.Groups.Add(g);
                     List<string> refs;
@@ -213,7 +217,7 @@ namespace MstsDynamicTrackConverter
             return v.Length == 0 ? def : VbVal(v);
         }
 
-        private static void ParseGeometryIntoGroup(string geometry, DppGroup group, Dictionary<string, LegacyMaterial> materials, LegacySegOptions seg)
+        private static void ParseGeometryIntoGroup(string geometry, DppGroup group, Dictionary<string, LegacyMaterial> materials, LegacySegOptions seg, string objectName, Dictionary<string, int> vtxStates)
         {
             // Pravidla odpovídají DynaTrax 0.52 (dynatrax.exe, common.cs - parser "extrude"
             // a generateCurve), který staré textové *.profile zpracovává:
@@ -229,6 +233,7 @@ namespace MstsDynamicTrackConverter
             MatchCollection tags = Regex.Matches(geometry, @"\[([^\]]+)\]");
             float px = 0f, py = 0f, pz = 0f, pu = 0f, pv = 0f;
             DppVertex prevLast = null; DppPrimitive prevPrim = null;
+            List<DppVertex> line = new List<DppVertex>();
             for (int i = 0; i < tags.Count; i++)
             {
                 List<string> tagArgs = SplitCsv(tags[i].Groups[1].Value);
@@ -243,6 +248,10 @@ namespace MstsDynamicTrackConverter
                 if (tagArgs.Count > 3) uoffset = (float)VbVal(tagArgs[3]);
                 if (tagArgs.Count > 4) voffset = (float)VbVal(tagArgs[4]);
                 bool alongU = uscale > 0f;
+                int light = lm.Material.LightMaterial != int.MinValue ? lm.Material.LightMaterial : -5;
+                string vsKey = objectName + "|" + light.ToString(Inv);
+                int vtxState;
+                if (!vtxStates.TryGetValue(vsKey, out vtxState)) { vtxState = vtxStates.Count; vtxStates[vsKey] = vtxState; }
 
                 int start = tags[i].Index + tags[i].Length;
                 int end = i + 1 < tags.Count ? tags[i + 1].Index : geometry.Length;
@@ -301,10 +310,24 @@ namespace MstsDynamicTrackConverter
                         group.Primitives.Add(bridge);
                     }
                     prim.Vertices.Add(v);
+
+                    // Bod řádku tak, jak ho vidí DynaTrax (profileTable): vlastní materiál,
+                    // UV pravidla a světelný stav.
+                    DppVertex lp = v.Clone();
+                    lp.HasUvRule = true;
+                    lp.UvRepeatA = prim.RepeatA; lp.UvRepeatB = prim.RepeatB; lp.UvInvertAlongV = prim.InvertAlongV;
+                    lp.LegacyMaterial = matId;
+                    lp.LegacyLight = light;
+                    lp.LegacyVtxState = vtxState;
+                    line.Add(lp);
                 }
                 if (prim.Vertices.Count >= 2) group.Primitives.Add(prim);
                 if (prim.Vertices.Count > 0) { prevLast = prim.Vertices[prim.Vertices.Count - 1]; prevPrim = prim; }
             }
+            // DynaTrax přidá na konec řádku "." - poslední bod vždy ukončuje pás.
+            if (line.Count > 0) line[line.Count - 1].BreakAfter = true;
+            group.LegacyPoints = line;
+            group.LegacySeg = seg;
         }
 
         private static DppPrimitive CloneLegacyPrimitiveSettings(DppPrimitive s)

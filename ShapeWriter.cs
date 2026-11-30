@@ -84,9 +84,27 @@ namespace MstsDynamicTrackConverter
 
                 Dictionary<string,MeshPrimitive> meshes = new Dictionary<string,MeshPrimitive>(StringComparer.OrdinalIgnoreCase);
                 HashSet<string> sleeperKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                // Staré textové .profile: DynaTrax 0.52 generuje síť po objektech
+                // (všechny řádky profile= objektu v daném LOD najednou) - viz AddLegacyObject052.
+                if (lod.LegacyIndex >= 0)
+                {
+                    SortedDictionary<int,List<DppGroup>> legacyObjects = new SortedDictionary<int,List<DppGroup>>();
+                    foreach (DppGroup g in groups)
+                    {
+                        if (g.Disabled || g.LegacyPoints == null || g.LegacyObject < 0) continue;
+                        List<DppGroup> list;
+                        if (!legacyObjects.TryGetValue(g.LegacyObject, out list)) { list = new List<DppGroup>(); legacyObjects[g.LegacyObject] = list; }
+                        list.Add(g);
+                    }
+                    foreach (List<DppGroup> objectGroups in legacyObjects.Values)
+                        AddLegacyObject052(meshes, materials, objectGroups, track, lod);
+                }
+
                 foreach (DppGroup g in groups)
                 {
                     if (g.Disabled) continue;
+                    if (lod.LegacyIndex >= 0 && g.LegacyPoints != null && g.LegacyObject >= 0) continue;
                     foreach (DppPrimitive q in g.Primitives)
                     {
                         if (q.Disabled || q.Vertices.Count < 2) continue;
@@ -248,6 +266,148 @@ namespace MstsDynamicTrackConverter
             foreach (LodMeshSet x in sets) s.Add((x.Lod == null ? "LOD" : x.Lod.Id) + "=" + x.Distance.ToString("0", Inv) + "m/q" + x.Quality + "/" + x.Meshes.Count + " vrstev");
             return string.Join(", ", s.ToArray());
         }
+        // ---------------------------------------------------------------------------
+        // DynaTrax 0.52 - generování jednoho objektu ve staré textové .profile
+        // (generateCurve/generateStraight + processMesh):
+        //  - body všech řádků profile= objektu tvoří v každém řezu jednu řadu (mesh ring),
+        //    úseky koleje jsou samostatné (na styku se nespojují),
+        //  - čtyřúhelník bodu k mezi řezy r a r+1 (pokud bod k nemá endflag) = trojúhelníky
+        //    (a0,a1,b0) a (a1,b1,b0), každý s vlastní normalizovanou normálou, materiál
+        //    i světelný stav podle bodu a0,
+        //  - normála bodu = průměr normál ploch se stejným vtx_state, které bod obsahují;
+        //    součet se NEnuluje u každého bodu, ale až po bodu s endflag nebo při změně
+        //    vtx_state oproti předchozímu bodu (počáteční "předchozí" vtx_state = 0),
+        //  - normála bodu se nenormalizuje, zaokrouhlí se na 0.001; UV na 0.001.
+        // ---------------------------------------------------------------------------
+        private sealed class LegacyFace052
+        {
+            public int A, B, C;
+            public float NX, NY, NZ;
+            public string Material;
+            public int VtxState;
+        }
+
+        private static void AddLegacyObject052(Dictionary<string,MeshPrimitive> meshes, Dictionary<string,DppMaterial> materials, List<DppGroup> groups, DynTrackRecord track, DppLod lod)
+        {
+            List<DppVertex> pts = new List<DppVertex>();
+            foreach (DppGroup g in groups) pts.AddRange(g.LegacyPoints);
+            int K = pts.Count;
+            if (K < 2) return;
+            LegacySegOptions seg = groups[0].LegacySeg ?? new LegacySegOptions();
+            List<PathSample> path = WorldScanner.BuildPathDynaTrax052(track, seg, seg.DegradeAt(lod.LegacyIndex), lod.LegacyIndex == 0);
+            if (path.Count < 2) throw new InvalidOperationException(Localizer.T("Dynamic Track nemá použitelnou délku."));
+
+            Dictionary<string,DppMaterial> mats = new Dictionary<string,DppMaterial>(StringComparer.OrdinalIgnoreCase);
+            foreach (DppVertex v in pts)
+            {
+                if (mats.ContainsKey(v.LegacyMaterial)) continue;
+                DppMaterial m;
+                if (!materials.TryGetValue(v.LegacyMaterial ?? "", out m) || string.IsNullOrEmpty(m.Texture))
+                    throw new InvalidDataException(string.Format(Inv,Localizer.T("Profilový materiál '{0}' nebyl nalezen nebo nemá texturu. Generování bylo zastaveno."),v.LegacyMaterial));
+                mats[v.LegacyMaterial] = m;
+            }
+
+            // DTC rozšíření: pásy tvořené jen tunelovými plochami se na koncích koleje
+            // prodlouží o 20 mm (TUBUS/TUNFLOOR), stejně jako u ostatních profilů.
+            List<PathSample> ext = ExtendPathEnds(path, TunnelJoinOverlapMeters);
+            bool[] seam = new bool[K];
+            for (int s0 = 0; s0 < K; )
+            {
+                int s1 = s0; while (s1 < K - 1 && !pts[s1].BreakAfter) s1++;
+                bool all = true;
+                for (int k = s0; k <= s1; k++) if (!IsTunnelSeamSurface(mats[pts[k].LegacyMaterial])) { all = false; break; }
+                for (int k = s0; k <= s1; k++) seam[k] = all;
+                s0 = s1 + 1;
+            }
+
+            // Úseky = souvislé řady řezů (BreakBefore začíná nový úsek).
+            List<int> sectionStart = new List<int>();
+            for (int i = 0; i < path.Count; i++) if (i == 0 || path[i].BreakBefore) sectionStart.Add(i);
+            sectionStart.Add(path.Count);
+
+            List<Vec3> P = new List<Vec3>();
+            List<double> U = new List<double>(), V = new List<double>();
+            List<LegacyFace052> faces = new List<LegacyFace052>();
+            for (int s = 0; s + 1 < sectionStart.Count; s++)
+            {
+                int a = sectionStart[s], rings = sectionStart[s + 1] - a;
+                int baseIndex = P.Count;
+                for (int r = 0; r < rings; r++)
+                    for (int k = 0; k < K; k++)
+                    {
+                        PathSample sample = seam[k] ? ext[a + r] : path[a + r];
+                        MeshVertex mv = TransformProfileUv(pts[k], sample, 0.0, 0.0, null);
+                        P.Add(mv.P);
+                        U.Add(Math.Round((double)(float)mv.U, 3));
+                        V.Add(1.0 - Math.Round((double)(float)(1.0 - mv.V), 3));
+                    }
+                for (int r = 0; r + 1 < rings; r++)
+                    for (int k = 0; k + 1 < K; k++)
+                    {
+                        if (pts[k].BreakAfter) continue;
+                        int a0 = baseIndex + r * K + k, a1 = a0 + K, b0 = a0 + 1, b1 = a1 + 1;
+                        faces.Add(MakeFace052(a0, a1, b0, Vec3.Sub(P[a1], P[a0]), Vec3.Sub(P[b0], P[a0]), pts[k]));
+                        faces.Add(MakeFace052(a1, b1, b0, Vec3.Sub(P[b1], P[b0]), Vec3.Sub(P[b1], P[a1]), pts[k]));
+                    }
+            }
+
+            // Normály bodů - kumulativní průměr podle processMesh.
+            List<int>[] touching = new List<int>[P.Count];
+            for (int f = 0; f < faces.Count; f++)
+                foreach (int pi in new int[] { faces[f].A, faces[f].B, faces[f].C })
+                {
+                    if (touching[pi] == null) touching[pi] = new List<int>();
+                    touching[pi].Add(f);
+                }
+            Vec3[] N = new Vec3[P.Count];
+            float sx = 0f, sy = 0f, sz = 0f; int cnt = 0; int prevVtx = 0;
+            for (int i = 0; i < P.Count; i++)
+            {
+                DppVertex pt = pts[i % K];
+                if (touching[i] != null)
+                    foreach (int f in touching[i])
+                        if (faces[f].VtxState == pt.LegacyVtxState) { sx += faces[f].NX; sy += faces[f].NY; sz += faces[f].NZ; cnt++; }
+                N[i] = cnt > 0
+                    ? new Vec3(Math.Round((double)(sx / (float)cnt), 3), Math.Round((double)(sy / (float)cnt), 3), Math.Round((double)(sz / (float)cnt), 3))
+                    : new Vec3(0, 1, 0);
+                if (pt.BreakAfter || pt.LegacyVtxState != prevVtx) { sx = 0f; sy = 0f; sz = 0f; cnt = 0; }
+                prevVtx = pt.LegacyVtxState;
+            }
+
+            foreach (LegacyFace052 f in faces)
+            {
+                MeshPrimitive mesh = GetMesh(meshes, mats[f.Material]);
+                mesh.LegacyNormals = true;
+                AddTri(mesh,
+                    new MeshVertex { P=P[f.A], N=N[f.A], U=U[f.A], V=V[f.A] },
+                    new MeshVertex { P=P[f.B], N=N[f.B], U=U[f.B], V=V[f.B] },
+                    new MeshVertex { P=P[f.C], N=N[f.C], U=U[f.C], V=V[f.C] });
+            }
+        }
+
+        private static LegacyFace052 MakeFace052(int a, int b, int c, Vec3 e1, Vec3 e2, DppVertex owner)
+        {
+            Vec3 n = Vec3.Cross(e1, e2);
+            float nx = (float)n.X, ny = (float)n.Y, nz = (float)n.Z;
+            float len = (float)Math.Sqrt(nx * nx + ny * ny + nz * nz);
+            if (len == 0f) len = 1f;
+            nx /= len; ny /= len; nz /= len;
+            if (nx == 0f && ny == 0f && nz == 0f) { ny = 1f; }
+            return new LegacyFace052 { A=a, B=b, C=c, NX=nx, NY=ny, NZ=nz, Material=owner.LegacyMaterial, VtxState=owner.LegacyVtxState };
+        }
+
+        // Normála plochy v DynaTrax 0.52: normalizovaný součin (b-a)x(c-a), zaokrouhlený na 0.001.
+        private static Vec3 LegacyFaceNormal(Vec3 a, Vec3 b, Vec3 c)
+        {
+            Vec3 n = Vec3.Cross(Vec3.Sub(b, a), Vec3.Sub(c, a));
+            float nx = (float)n.X, ny = (float)n.Y, nz = (float)n.Z;
+            float len = (float)Math.Sqrt(nx * nx + ny * ny + nz * nz);
+            if (len == 0f) len = 1f;
+            nx /= len; ny /= len; nz /= len;
+            if (nx == 0f && ny == 0f && nz == 0f) ny = 1f;
+            return new Vec3(Math.Round((double)nx, 3), Math.Round((double)ny, 3), Math.Round((double)nz, 3));
+        }
+
         private static DppMaterial ResolveMaterial(Dictionary<string,DppMaterial> materials, DppPrimitive p, ShapeBuildResult result)
         {
             DppMaterial mat;
@@ -801,7 +961,7 @@ namespace MstsDynamicTrackConverter
 
         private static MeshPrimitive DeduplicateVertices(MeshPrimitive source)
         {
-            MeshPrimitive dst=new MeshPrimitive { MaterialId=source.MaterialId, Material=source.Material };
+            MeshPrimitive dst=new MeshPrimitive { MaterialId=source.MaterialId, Material=source.Material, LegacyNormals=source.LegacyNormals };
             Dictionary<VertexKey,int> map=new Dictionary<VertexKey,int>();
             foreach(int oldIndex in source.Indices)
             {
@@ -836,7 +996,7 @@ namespace MstsDynamicTrackConverter
                 if(current==null || !remap.ContainsKey(ic))need++;
                 if(current == null || current.Vertices.Count + need > maxVertices)
                 {
-                    current = new MeshPrimitive { MaterialId = source.MaterialId, Material = source.Material };
+                    current = new MeshPrimitive { MaterialId = source.MaterialId, Material = source.Material, LegacyNormals = source.LegacyNormals };
                     remap = new Dictionary<int,int>();
                     parts.Add(current);
                 }
@@ -971,7 +1131,7 @@ namespace MstsDynamicTrackConverter
                 {
                     MeshVertex v=m.Vertices[i];
                     pidx[i]=AddSharedVec3(points,pointMap,v.P);
-                    nidx[i]=AddSharedVec3(normals,normalMap,v.N.Normalized());
+                    nidx[i]=AddSharedVec3(normals,normalMap,m.LegacyNormals?v.N:v.N.Normalized());
                     uidx[i]=AddSharedVec2(uvs,uvMap,v.U,v.V);
                     minX=Math.Min(minX,v.P.X); minY=Math.Min(minY,v.P.Y); minZ=Math.Min(minZ,v.P.Z);
                     maxX=Math.Max(maxX,v.P.X); maxY=Math.Max(maxY,v.P.Y); maxZ=Math.Max(maxZ,v.P.Z);
@@ -993,6 +1153,7 @@ namespace MstsDynamicTrackConverter
                     MeshVertex vb=m.Vertices[m.Indices[t*3+1]];
                     MeshVertex vc=m.Vertices[m.Indices[t*3+2]];
                     Vec3 fn=Vec3.Cross(Vec3.Sub(vb.P,va.P),Vec3.Sub(vc.P,va.P)).Normalized();
+                    if (m.LegacyNormals) fn=LegacyFaceNormal(va.P,vb.P,vc.P);
                     fidx[t]=AddSharedVec3(normals,normalMap,fn);
                 }
                 meshFaceNormalIndices[m]=fidx;

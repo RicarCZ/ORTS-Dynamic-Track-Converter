@@ -152,6 +152,10 @@ namespace MstsDynamicTrackConverter
         public bool HasUvRule;
         public float UvRepeatA = float.NaN, UvRepeatB = float.NaN;
         public bool UvInvertAlongV;
+        // Staré .profile: materiál a světelný stav bodu (DynaTrax mesh[].materialId / vertexIdx).
+        public string LegacyMaterial;
+        public int LegacyLight;
+        public int LegacyVtxState;   // index vtx_state v DynaTraxu (objekt + osvětlení, pořadí prvního použití)
         public DppVertex Clone() { return (DppVertex)MemberwiseClone(); }
     }
 
@@ -210,9 +214,17 @@ namespace MstsDynamicTrackConverter
         public bool Disabled;
         public bool HasDisabled;
         public readonly List<DppPrimitive> Primitives = new List<DppPrimitive>();
+        // Staré .profile: celý řádek profile= jako posloupnost bodů v pořadí DynaTraxu
+        // (BreakAfter = endflag, každý bod nese svůj materiál a UV pravidla). Když není null,
+        // ShapeWriter generuje skupinu přesně jako DynaTrax 0.52 (plochy i normály).
+        public List<DppVertex> LegacyPoints;
+        public LegacySegOptions LegacySeg;
+        public int LegacyObject = -1;   // index bloku object { } v profilu (DynaTrax síť = LOD + objekt)
         public DppGroup Clone()
         {
             DppGroup g = new DppGroup(); g.Id = Id; g.BaseRef = BaseRef; g.Disabled = Disabled; g.HasDisabled = HasDisabled;
+            g.LegacySeg = LegacySeg; g.LegacyObject = LegacyObject;
+            if (LegacyPoints != null) { g.LegacyPoints = new List<DppVertex>(); foreach (DppVertex v in LegacyPoints) g.LegacyPoints.Add(v.Clone()); }
             foreach (DppPrimitive p in Primitives) g.Primitives.Add(p.Clone());
             return g;
         }
@@ -324,6 +336,9 @@ namespace MstsDynamicTrackConverter
     {
         public string MaterialId;
         public DppMaterial Material;
+        // DynaTrax 0.52: normály vrcholů jsou nenormalizované průměry (zaokrouhlené na 0.001),
+        // normály ploch zaokrouhlené na 0.001. Writer je pak nesmí normalizovat.
+        public bool LegacyNormals;
         public readonly List<MeshVertex> Vertices = new List<MeshVertex>();
         public readonly List<int> Indices = new List<int>();
     }
