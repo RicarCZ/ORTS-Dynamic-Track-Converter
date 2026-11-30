@@ -1,0 +1,43 @@
+ORTS Dynamic Track Converter 1.2
+================================
+
+Opravy načítání starých textových DynaTrax *.profile (LegacyProfileReader):
+
+Pravidla jsou převzata přímo z kódu DynaTrax 0.52 (dynatrax.exe), který staré textové
+profily zpracovává (parser "extrude", generateCurve a zápis uv_points):
+
+- bod s přesně 5 hodnotami = (x,y,z,u,v). Bod s jiným počtem hodnot (např. 6 v DB3)
+  DynaTrax nenačte a zopakuje předchozí bod - stejně se teď chová i konvertor,
+- tečka hned za bodem "(a)(b).(c)(d)" ukončuje pás,
+- tag [MATERIAL,uscale,vscale,uoffset,voffset]: nepovinné parametry přepisují opakování
+  textury a přidávají posun UV (dříve tag s parametry skončil chybou),
+- uscale > 0: U = délka/uscale + uoffset, V = v + voffset - hodnota u z bodu se ignoruje
+  (opraveno vnější upevnění $screws s U=7.3/0.3 v DB3),
+- uscale = 0: U = u + uoffset, V = délka/vscale + voffset - hodnota v z bodu se ignoruje,
+- do Shape se zapisuje (U, 1-V); podélné V tedy u starých profilů běží jako v DynaTraxu
+  (1 - délka/vscale), dříve bylo zrcadlově otočené,
+- proměnná $... je jeden řádek, chybějící koncová uvozovka nevadí (DynaTrax ji ořezává).
+  Nově se načtou default.profile, tex_Tr321.profile, Tor_mostowy.profile, Tor_z_odb.profile.
+
+Binární .dpp profily (DynaTrax 0.62) zůstávají beze změny.
+
+Dělení oblouků a přímých u starých .profile - přesně podle DynaTrax 0.52
+(generateCurve / generateStraight):
+
+- oblouk: n = floor(úhel/minSegAngle); úprava podle maxSegLength a minSegLength;
+  potom n = round(n/degrade); LOD0 minimálně 3 díly, další LOD minimálně 2
+  (pokud díl > minSegLength); LOD0 navíc respektuje maxSegAngle,
+- přímá: n = floor(délka/maxSegLength/degrade), minimálně 1,
+- podélná souřadnice textury = délka oblouku; začátek oblouku se zaokrouhlí na celé
+  metry jako v DynaTraxu, každý úsek tvoří vlastní pás,
+- vzdálenost LOD0 = lods[0] + polovina délky každého úseku (zaokrouhleno po úsecích),
+- dva sousední LOD se stejným počtem vrcholů se sloučí jako v DynaTraxu,
+- degrade se čte jako celé číslo, výchozí 1,2,4,... (lods= je nastaví, degrade= přepíše),
+  lze ho zadat i uvnitř object { },
+- minSegAngle / maxSegAngle / minSegLength / maxSegLength: poslední hodnota před
+  objektem, hodnota uvnitř object { } platí jen pro ten objekt; výchozí hodnoty jako
+  v DynaTraxu (1°, 360°, 2 m; maxSegLength 20 m).
+
+Výstup pro binární .dpp profily je bajtově shodný s předchozí verzí.
+
+Ostatní: titulek okna a build.bat přejmenovány na verzi 1.2 (bez "Tunnel Join").

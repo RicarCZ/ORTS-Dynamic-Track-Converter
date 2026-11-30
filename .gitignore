@@ -1,0 +1,16 @@
+# Build output (build.bat)
+*.exe
+*.build.tmp.exe
+build_log.txt
+build_errors.txt
+
+# Windows
+Thumbs.db
+desktop.ini
+
+# Editor / IDE
+.vs/
+*.suo
+*.user
+bin/
+obj/
