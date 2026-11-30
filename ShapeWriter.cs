@@ -7,7 +7,7 @@ using System.Text;
 
 namespace MstsDynamicTrackConverter
 {
-    public static class ShapeGenerator
+    public static partial class ShapeGenerator
     {
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         // Konzervativní limit podle dlouhodobě používaného MSTS/ORTS Blender exporteru.
@@ -61,6 +61,7 @@ namespace MstsDynamicTrackConverter
             List<LodMeshSet> lodSets = new List<LodMeshSet>();
             foreach (DppLod lod in lodDefs)
             {
+                if (nativeDpp && lod.Disabled) continue;   // DynaTrax 0.62: LOD drop
                 HashSet<string> activeGroups = GetActiveGroups(lod);
                 List<DppGroup> groups = new List<DppGroup>();
                 if (activeGroups.Count == 0)
@@ -85,6 +86,9 @@ namespace MstsDynamicTrackConverter
                 Dictionary<string,MeshPrimitive> meshes = new Dictionary<string,MeshPrimitive>(StringComparer.OrdinalIgnoreCase);
                 HashSet<string> sleeperKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+                // Binární .dpp: generování přesně podle DynaTrax 0.62 (ShapeWriter062.cs).
+                if (nativeDpp) AddDppLod062(meshes, materials, resolved, lod, track);
+
                 // Staré textové .profile: DynaTrax 0.52 generuje síť po objektech
                 // (všechny řádky profile= objektu v daném LOD najednou) - viz AddLegacyObject052.
                 if (lod.LegacyIndex >= 0)
@@ -101,7 +105,7 @@ namespace MstsDynamicTrackConverter
                         AddLegacyObject052(meshes, materials, objectGroups, track, lod);
                 }
 
-                foreach (DppGroup g in groups)
+                foreach (DppGroup g in (nativeDpp ? new List<DppGroup>() : groups))
                 {
                     if (g.Disabled) continue;
                     if (lod.LegacyIndex >= 0 && g.LegacyPoints != null && g.LegacyObject >= 0) continue;
@@ -183,7 +187,7 @@ namespace MstsDynamicTrackConverter
 
                 LodMeshSet set = new LodMeshSet(); set.Lod = lod; set.Distance = lod.LegacyIndex >= 0
                     ? (lod.LegacyIndex == 0 ? WorldScanner.LegacyLod0Distance052(track, lod.Distance) : lod.Distance)
-                    : DynaTraxLodDistance(lodDefs, lod); set.Quality = quality;
+                    : (nativeDpp ? Math.Max(1f, lod.Distance) : DynaTraxLodDistance(lodDefs, lod)); set.Quality = quality;
                 int beforeSplit = 0;
                 foreach (MeshPrimitive m in meshes.Values)
                 {
@@ -1009,7 +1013,8 @@ namespace MstsDynamicTrackConverter
 
         private static MeshPrimitive DeduplicateVertices(MeshPrimitive source)
         {
-            MeshPrimitive dst=new MeshPrimitive { MaterialId=source.MaterialId, Material=source.Material, LegacyNormals=source.LegacyNormals };
+            MeshPrimitive dst=new MeshPrimitive { MaterialId=source.MaterialId, Material=source.Material, LegacyNormals=source.LegacyNormals, ExactNormals=source.ExactNormals };
+            if (source.FaceNormals != null) dst.FaceNormals = new List<Vec3>(source.FaceNormals);
             Dictionary<VertexKey,int> map=new Dictionary<VertexKey,int>();
             foreach(int oldIndex in source.Indices)
             {
@@ -1044,10 +1049,12 @@ namespace MstsDynamicTrackConverter
                 if(current==null || !remap.ContainsKey(ic))need++;
                 if(current == null || current.Vertices.Count + need > maxVertices)
                 {
-                    current = new MeshPrimitive { MaterialId = source.MaterialId, Material = source.Material, LegacyNormals = source.LegacyNormals };
+                    current = new MeshPrimitive { MaterialId = source.MaterialId, Material = source.Material, LegacyNormals = source.LegacyNormals, ExactNormals = source.ExactNormals };
+                    if (source.FaceNormals != null) current.FaceNormals = new List<Vec3>();
                     remap = new Dictionary<int,int>();
                     parts.Add(current);
                 }
+                if (source.FaceNormals != null) current.FaceNormals.Add(source.FaceNormals[t]);
                 int[] oldIdx=new int[]{ia,ib,ic};
                 for(int k=0;k<3;k++)
                 {
@@ -1179,7 +1186,7 @@ namespace MstsDynamicTrackConverter
                 {
                     MeshVertex v=m.Vertices[i];
                     pidx[i]=AddSharedVec3(points,pointMap,v.P);
-                    nidx[i]=AddSharedVec3(normals,normalMap,m.LegacyNormals?v.N:v.N.Normalized());
+                    nidx[i]=AddSharedVec3(normals,normalMap,(m.LegacyNormals||m.ExactNormals)?v.N:v.N.Normalized());
                     uidx[i]=AddSharedVec2(uvs,uvMap,v.U,v.V);
                     minX=Math.Min(minX,v.P.X); minY=Math.Min(minY,v.P.Y); minZ=Math.Min(minZ,v.P.Z);
                     maxX=Math.Max(maxX,v.P.X); maxY=Math.Max(maxY,v.P.Y); maxZ=Math.Max(maxZ,v.P.Z);
@@ -1202,6 +1209,7 @@ namespace MstsDynamicTrackConverter
                     MeshVertex vc=m.Vertices[m.Indices[t*3+2]];
                     Vec3 fn=Vec3.Cross(Vec3.Sub(vb.P,va.P),Vec3.Sub(vc.P,va.P)).Normalized();
                     if (m.LegacyNormals) fn=LegacyFaceNormal(va.P,vb.P,vc.P);
+                    if (m.ExactNormals && m.FaceNormals != null && t < m.FaceNormals.Count) fn=m.FaceNormals[t];
                     fidx[t]=AddSharedVec3(normals,normalMap,fn);
                 }
                 meshFaceNormalIndices[m]=fidx;
@@ -1250,7 +1258,7 @@ namespace MstsDynamicTrackConverter
             Dictionary<MeshPrimitive,int> meshVertexState=new Dictionary<MeshPrimitive,int>();
             foreach(MeshPrimitive m in allMeshes)
             {
-                int light=(m.Material!=null && m.Material.FromLegacyProfile && m.Material.LightMaterial!=int.MinValue)?m.Material.LightMaterial:-5;
+                int light=(m.Material!=null && (m.Material.FromLegacyProfile || m.Material.ExactRenderState) && m.Material.LightMaterial!=int.MinValue)?m.Material.LightMaterial:-5;
                 int vi=vertexStateLights.IndexOf(light);
                 if(vi<0){vi=vertexStateLights.Count;vertexStateLights.Add(light);}
                 meshVertexState[m]=vi;

@@ -135,6 +135,8 @@ namespace MstsDynamicTrackConverter
         // Materiál ze starého textového .profile (DynaTrax 0.52): LightMaterial, AlphaTestMode
         // a Flags (= ZBufMode) pocházejí přímo z řádku material= a zapisují se bez heuristik.
         public bool FromLegacyProfile;
+        // Materiál pro generování .dpp podle DynaTrax 0.62: LightMaterial se zapisuje do vtx_state.
+        public bool ExactRenderState;
         public DppMaterial Clone()
         {
             return (DppMaterial)MemberwiseClone();
@@ -196,12 +198,16 @@ namespace MstsDynamicTrackConverter
         public bool InvertAlongV;
         // Dělení podle DynaTrax 0.52 (jen staré textové .profile); null = .dpp pravidla.
         public LegacySegOptions LegacySeg;
+        // DynaTrax 0.62 EndShape (typ 1): zrcadlení koncové plochy; ShapeArray (typ 2): offset/interval.
+        public bool MirrorX, MirrorZ, HasMirrorX, HasMirrorZ;
+        public float Offset = float.NaN, Interval = float.NaN;
         public readonly List<DppVertex> Vertices = new List<DppVertex>();
         public DppPrimitive Clone()
         {
             DppPrimitive p = new DppPrimitive();
             p.Id = Id; p.BaseRef = BaseRef; p.MaterialRef = MaterialRef; p.Kind = Kind; p.SubType = SubType;
             p.Disabled = Disabled; p.HasKind = HasKind; p.HasSubType = HasSubType; p.HasDisabled = HasDisabled; p.RepeatA = RepeatA; p.RepeatB = RepeatB; p.Param35 = Param35; p.Param36 = Param36; p.TessellationAngle = TessellationAngle; p.InvertAlongV = InvertAlongV; p.LegacySeg = LegacySeg;
+            p.MirrorX = MirrorX; p.MirrorZ = MirrorZ; p.HasMirrorX = HasMirrorX; p.HasMirrorZ = HasMirrorZ; p.Offset = Offset; p.Interval = Interval;
             foreach (DppVertex v in Vertices) p.Vertices.Add(v.Clone());
             return p;
         }
@@ -244,10 +250,14 @@ namespace MstsDynamicTrackConverter
         public string ParentRef = "";
         public bool Disabled;
         public bool HasDisabled;
+        // DynaTrax 0.62 objekt: počátek matice (tag 55) a subobject id (tag 54).
+        public float OriginX, OriginY, OriginZ;
+        public bool HasOrigin;
         public readonly List<DppLodRef> Groups = new List<DppLodRef>();
         public DppLodSubObject Clone()
         {
             DppLodSubObject s = new DppLodSubObject(); s.Id = Id; s.ParentRef = ParentRef; s.Disabled = Disabled; s.HasDisabled = HasDisabled;
+            s.OriginX = OriginX; s.OriginY = OriginY; s.OriginZ = OriginZ; s.HasOrigin = HasOrigin;
             foreach (DppLodRef r in Groups) s.Groups.Add(new DppLodRef { GroupId = r.GroupId, Disabled = r.Disabled, HasDisabled = r.HasDisabled });
             return s;
         }
@@ -264,10 +274,11 @@ namespace MstsDynamicTrackConverter
         // Staré .profile: index LOD v řádku lods= a celočíselný degrade (0 = .dpp).
         public int LegacyIndex = -1;
         public int LegacyDegrade = 0;
+        public bool Disabled, HasDisabled;   // LOD drop (tag 48)
         public readonly List<DppLodSubObject> SubObjects = new List<DppLodSubObject>();
         public DppLod Clone()
         {
-            DppLod l = new DppLod(); l.Id = Id; l.BaseRef = BaseRef; l.Distance = Distance; l.Quality = Quality; l.HasDistance = HasDistance; l.HasQuality = HasQuality; l.LegacyIndex = LegacyIndex; l.LegacyDegrade = LegacyDegrade;
+            DppLod l = new DppLod(); l.Id = Id; l.BaseRef = BaseRef; l.Distance = Distance; l.Quality = Quality; l.HasDistance = HasDistance; l.HasQuality = HasQuality; l.LegacyIndex = LegacyIndex; l.LegacyDegrade = LegacyDegrade; l.Disabled = Disabled; l.HasDisabled = HasDisabled;
             foreach (DppLodSubObject so in SubObjects) l.SubObjects.Add(so.Clone());
             return l;
         }
@@ -340,6 +351,10 @@ namespace MstsDynamicTrackConverter
         // DynaTrax 0.52: normály vrcholů jsou nenormalizované průměry (zaokrouhlené na 0.001),
         // normály ploch zaokrouhlené na 0.001. Writer je pak nesmí normalizovat.
         public bool LegacyNormals;
+        // DynaTrax 0.62: normály vrcholů už spočtené (normalizované, zaokrouhlené) a normála
+        // každého trojúhelníku (FaceNormals[t]) z calcNormal - writer je přebírá beze změny.
+        public bool ExactNormals;
+        public List<Vec3> FaceNormals;
         public readonly List<MeshVertex> Vertices = new List<MeshVertex>();
         public readonly List<int> Indices = new List<int>();
     }

@@ -45,7 +45,25 @@ profily zpracovává (parser "extrude", generateCurve a zápis uv_points):
   na koleji s jediným úsekem), použije se průměr vlastních ploch bodu - OpenRails nulovou
   normálu nepřijme.
 
-Binární .dpp profily (DynaTrax 0.62) zůstávají beze změny.
+Binární .dpp profily - generování přepsáno přesně podle DynaTrax 0.62 (dynatrax_v0.62.exe:
+common.makeShape, getVectorByDistance, mstsShapeClass.addFaces), nový soubor ShapeWriter062.cs:
+
+- dělení podél koleje: krok minSegLen, řez při změně směru o minSegAng nebo délce maxSegLen
+  (vše / kvalita LOD), řezy na násobcích minSegLen, poslední na konci koleje; dříve se dělilo
+  po úsecích podle úhlu s empirickou korekcí 4/3,
+- UV: na podélně opakované ose vzdálenost/scale místo hodnoty z bodu, zapisuje se (u, -v)
+  - podélná textura štěrku/pražců už neběží obráceně,
+- normály podle smoothing_group (0 = plochá normála trojúhelníku, jinak součet normál ploch
+  stejné skupiny v objektu se shodnou polohou bodu), zaokrouhlení bodů 4, UV 5, normál 4 místa,
+- nově se generují EndShape (typ 1: konce kolejnic, štěrku, trolejí; zrcadlení mirrorX/Z)
+  a ShapeArray (typ 2: např. věšáky trolejí v intervalu/offsetu), dříve se přeskakovaly,
+- počátek objektu (matice) se přičte k vrcholům, vypnutý LOD (drop) se negeneruje,
+  vzdálenost LOD přesně z profilu (bez úpravy 840 -> 800),
+- ověřeno proti shapům DynaTrax z trati 042: DynaTrax-1512, -6902, -5346 shoda 100 %,
+  -2706 99,7 %, -2434 99,5 % (zbytek zaokrouhlení odhadnuté geometrie), troleje s věšáky
+  (DynaTrax-40435, -40054, -40313) 100 %.
+- Rozdíl jen v uspořádání souboru: DTC zapisuje jednu matici (vrcholy v souřadnicích
+  Shape), DynaTrax matici pro každý objekt - vzhled je shodný.
 
 Dělení oblouků a přímých u starých .profile - přesně podle DynaTrax 0.52
 (generateCurve / generateStraight):

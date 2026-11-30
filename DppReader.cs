@@ -231,6 +231,10 @@ namespace MstsDynamicTrackConverter
             p.Param35 = Float(First(c, 35), float.NaN);
             p.Param36 = Float(First(c, 36), float.NaN);
             p.TessellationAngle = Float(First(c, 37), float.NaN);
+            DppNode mx = First(c, 46); if (mx != null) { p.MirrorX = ByteVal(mx, 0) != 0; p.HasMirrorX = true; }
+            DppNode mz = First(c, 47); if (mz != null) { p.MirrorZ = ByteVal(mz, 0) != 0; p.HasMirrorZ = true; }
+            p.Offset = Float(First(c, 49), float.NaN);
+            p.Interval = Float(First(c, 50), float.NaN);
             DppNode verts = First(c, 42);
             foreach (DppNode vn in ListChildren(verts)) if (vn.Tag == 43) p.Vertices.Add(ParseVertex(vn));
             return p;
@@ -265,6 +269,7 @@ namespace MstsDynamicTrackConverter
             l.BaseRef = Str(First(c, 14));
             DppNode ld = First(c, 59); if (ld != null) { l.Distance = Float(ld, 2000f); l.HasDistance = true; }
             DppNode lq = First(c, 60); if (lq != null) { l.Quality = ByteVal(lq, Int(lq, 100)); l.HasQuality = true; }
+            DppNode ldrop = First(c, 48); if (ldrop != null) { l.Disabled = ByteVal(ldrop, 0) != 0; l.HasDisabled = true; }
             DppNode sos = First(c, 51);
             foreach (DppNode sn in ListChildren(sos))
             {
@@ -274,6 +279,9 @@ namespace MstsDynamicTrackConverter
                 so.Id = Str(First(sc, 4));
                 so.ParentRef = Str(First(sc, 53));
                 DppNode sod = First(sc, 48); if (sod != null) { so.Disabled = ByteVal(sod, 0) != 0; so.HasDisabled = true; }
+                DppNode sor = First(sc, 55);
+                if (sor != null && sor.Payload != null && sor.Payload.Length >= 13 && sor.Payload[0] == 0)
+                { so.OriginX = F32(sor.Payload, 1); so.OriginY = F32(sor.Payload, 5); so.OriginZ = F32(sor.Payload, 9); so.HasOrigin = true; }
                 DppNode refs = First(sc, 56);
                 foreach (DppNode rn in ListChildren(refs))
                 {
@@ -457,6 +465,10 @@ namespace MstsDynamicTrackConverter
             if (!float.IsNaN(c.TessellationAngle)) n.TessellationAngle = c.TessellationAngle;
             if (c.InvertAlongV) n.InvertAlongV = true;
             if (c.LegacySeg != null) n.LegacySeg = c.LegacySeg;
+            if (c.HasMirrorX) { n.MirrorX = c.MirrorX; n.HasMirrorX = true; }
+            if (c.HasMirrorZ) { n.MirrorZ = c.MirrorZ; n.HasMirrorZ = true; }
+            if (!float.IsNaN(c.Offset)) n.Offset = c.Offset;
+            if (!float.IsNaN(c.Interval)) n.Interval = c.Interval;
             if (c.Vertices.Count > 0)
             {
                 n.Vertices.Clear(); foreach (DppVertex v in c.Vertices) n.Vertices.Add(v.Clone());
@@ -484,6 +496,7 @@ namespace MstsDynamicTrackConverter
             if (c.HasDistance) { n.Distance = c.Distance; n.HasDistance = true; }
             if (c.HasQuality) { n.Quality = c.Quality; n.HasQuality = true; }
             if (c.LegacyIndex >= 0) { n.LegacyDegrade = c.LegacyDegrade; n.LegacyIndex = c.LegacyIndex; }
+            if (c.HasDisabled) { n.Disabled = c.Disabled; n.HasDisabled = true; }
 
             foreach (DppLodSubObject cs in c.SubObjects)
             {
@@ -492,6 +505,7 @@ namespace MstsDynamicTrackConverter
                 ns.Id = cs.Id;
                 if (!string.IsNullOrEmpty(cs.ParentRef)) ns.ParentRef = cs.ParentRef;
                 if (cs.HasDisabled) { ns.Disabled = cs.Disabled; ns.HasDisabled = true; }
+                if (cs.HasOrigin) { ns.OriginX = cs.OriginX; ns.OriginY = cs.OriginY; ns.OriginZ = cs.OriginZ; ns.HasOrigin = true; }
 
                 // Prázdný seznam v odvozeném DPP znamená "ponech odkazy rodiče".
                 // Jsou-li odkazy uvedeny, přepíšeme/rozšíříme je podle GroupId.
@@ -537,7 +551,7 @@ namespace MstsDynamicTrackConverter
 
         private static void CopyMaterial(DppMaterial src, DppMaterial dst)
         {
-            dst.Id = src.Id; dst.BaseRef = src.BaseRef; dst.Shader = src.Shader; dst.Filter = src.Filter; dst.Texture = src.Texture; dst.LightMaterial = src.LightMaterial; dst.Flags = src.Flags; dst.AlphaTestMode = src.AlphaTestMode; dst.MipBias = src.MipBias; dst.FromLegacyProfile = src.FromLegacyProfile;
+            dst.Id = src.Id; dst.BaseRef = src.BaseRef; dst.Shader = src.Shader; dst.Filter = src.Filter; dst.Texture = src.Texture; dst.LightMaterial = src.LightMaterial; dst.Flags = src.Flags; dst.AlphaTestMode = src.AlphaTestMode; dst.MipBias = src.MipBias; dst.FromLegacyProfile = src.FromLegacyProfile; dst.ExactRenderState = src.ExactRenderState;
         }
 
         private static string LastPart(string s)
