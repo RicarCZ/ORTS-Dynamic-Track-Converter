@@ -411,6 +411,7 @@ namespace MstsDynamicTrackConverter
             if (c.Flags != int.MinValue) n.Flags = c.Flags;
             if (c.AlphaTestMode != int.MinValue) n.AlphaTestMode = c.AlphaTestMode;
             if (!float.IsNaN(c.MipBias)) n.MipBias = c.MipBias;
+            if (c.FromLegacyProfile) n.FromLegacyProfile = true;
             return n;
         }
 
@@ -535,7 +536,7 @@ namespace MstsDynamicTrackConverter
 
         private static void CopyMaterial(DppMaterial src, DppMaterial dst)
         {
-            dst.Id = src.Id; dst.BaseRef = src.BaseRef; dst.Shader = src.Shader; dst.Filter = src.Filter; dst.Texture = src.Texture; dst.LightMaterial = src.LightMaterial; dst.Flags = src.Flags; dst.AlphaTestMode = src.AlphaTestMode; dst.MipBias = src.MipBias;
+            dst.Id = src.Id; dst.BaseRef = src.BaseRef; dst.Shader = src.Shader; dst.Filter = src.Filter; dst.Texture = src.Texture; dst.LightMaterial = src.LightMaterial; dst.Flags = src.Flags; dst.AlphaTestMode = src.AlphaTestMode; dst.MipBias = src.MipBias; dst.FromLegacyProfile = src.FromLegacyProfile;
         }
 
         private static string LastPart(string s)

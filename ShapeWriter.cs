@@ -1034,7 +1034,18 @@ namespace MstsDynamicTrackConverter
             // The state values themselves match DynaTrax: flags=0, LightMat=-5,
             // LightCfg=0, LightFlags=2.
             const int matrixCount=1;
-            const int vertexStateCount=1;
+            // vtx_state 0 = LightMat -5 (OptSpecular0) jako dosud. Materiály ze starých
+            // .profile si nesou vlastní světelný materiál z material= (DynaTrax 0.52:
+            // OptSpecular25 = -6, OptFullBright = -8, ...); každý další dostane vlastní vtx_state.
+            List<int> vertexStateLights=new List<int>{-5};
+            Dictionary<MeshPrimitive,int> meshVertexState=new Dictionary<MeshPrimitive,int>();
+            foreach(MeshPrimitive m in allMeshes)
+            {
+                int light=(m.Material!=null && m.Material.FromLegacyProfile && m.Material.LightMaterial!=int.MinValue)?m.Material.LightMaterial:-5;
+                int vi=vertexStateLights.IndexOf(light);
+                if(vi<0){vi=vertexStateLights.Count;vertexStateLights.Add(light);}
+                meshVertexState[m]=vi;
+            }
 
             List<PrimStateEntry> primStates=new List<PrimStateEntry>();
             Dictionary<string,int> primStateMap=new Dictionary<string,int>(StringComparer.Ordinal);
@@ -1044,12 +1055,13 @@ namespace MstsDynamicTrackConverter
                 string sh=string.IsNullOrEmpty(m.Material.Shader)?"TexDiff":m.Material.Shader;
                 int shader=shaderMap[sh], tex=meshTexture[m], alpha=AlphaTestMode(m.Material), zbuf=ZBufferMode(m.Material);
                 string label=string.IsNullOrEmpty(m.Material.Id)?"DTC_material":m.Material.Id;
-                string key=label+"|"+shader+"|"+tex+"|"+alpha+"|"+zbuf;
+                int vtxState=meshVertexState[m];
+                string key=label+"|"+shader+"|"+tex+"|"+alpha+"|"+zbuf+(vtxState==0?"":"|v"+vtxState.ToString(Inv));
                 int pi;
                 if(!primStateMap.TryGetValue(key,out pi))
                 {
                     pi=primStates.Count; primStateMap[key]=pi;
-                    primStates.Add(new PrimStateEntry{Label=label,ShaderIndex=shader,TextureIndex=tex,VertexStateIndex=0,AlphaTest=alpha,ZBufferMode=zbuf});
+                    primStates.Add(new PrimStateEntry{Label=label,ShaderIndex=shader,TextureIndex=tex,VertexStateIndex=vtxState,AlphaTest=alpha,ZBufferMode=zbuf});
                 }
                 meshPrimState[m]=pi;
             }
@@ -1075,7 +1087,7 @@ namespace MstsDynamicTrackConverter
                     JinxBlock(shape,T_TEXTURES,"",delegate(BinaryWriter x){x.Write(textures.Count);foreach(TextureEntry t in textures)JinxBlock(x,T_TEXTURE,"",delegate(BinaryWriter q){q.Write(t.ImageIndex);q.Write(t.FilterIndex);q.Write(t.MipBias);q.Write(t.BorderColor);});});
                     JinxBlock(shape,T_LIGHT_MATERIALS,"",delegate(BinaryWriter x){x.Write(0);});
                     JinxBlock(shape,T_LIGHT_MODEL_CFGS,"",delegate(BinaryWriter x){x.Write(1);JinxBlock(x,T_LIGHT_MODEL_CFG,"",delegate(BinaryWriter q){q.Write((uint)0);JinxBlock(q,T_UV_OPS,"",delegate(BinaryWriter u){u.Write(1);JinxBlock(u,T_UV_OP_COPY,"",delegate(BinaryWriter z){z.Write(1);z.Write(0);});});});});
-                    JinxBlock(shape,T_VTX_STATES,"",delegate(BinaryWriter x){x.Write(vertexStateCount);JinxBlock(x,T_VTX_STATE,"",delegate(BinaryWriter q){q.Write((uint)0);q.Write(0);q.Write(-5);q.Write(0);q.Write((uint)2);});});
+                    JinxBlock(shape,T_VTX_STATES,"",delegate(BinaryWriter x){x.Write(vertexStateLights.Count);foreach(int light in vertexStateLights)JinxBlock(x,T_VTX_STATE,"",delegate(BinaryWriter q){q.Write((uint)0);q.Write(0);q.Write(light);q.Write(0);q.Write((uint)2);});});
                     JinxBlock(shape,T_PRIM_STATES,"",delegate(BinaryWriter x)
                     {
                         x.Write(primStates.Count);
@@ -1111,7 +1123,7 @@ namespace MstsDynamicTrackConverter
                                             foreach(MeshPrimitive m in set.Meshes)
                                             {
                                                 int ord=meshOrdinal[m];
-                                                WriteBinarySubObject(so,m,meshPointIndices[m],meshNormalIndices[m],meshUvIndices[m],meshFaceNormalIndices[m],meshPrimState[m],shaderMap[string.IsNullOrEmpty(m.Material.Shader)?"TexDiff":m.Material.Shader],ord,1+ord,matrixCount);
+                                                WriteBinarySubObject(so,m,meshPointIndices[m],meshNormalIndices[m],meshUvIndices[m],meshFaceNormalIndices[m],meshPrimState[m],meshVertexState[m],shaderMap[string.IsNullOrEmpty(m.Material.Shader)?"TexDiff":m.Material.Shader],ord,1+ord,matrixCount);
                                             }
                                         });
                                     });
@@ -1159,7 +1171,7 @@ namespace MstsDynamicTrackConverter
             q.Write(1f);q.Write(0f);q.Write(0f); q.Write(0f);q.Write(1f);q.Write(0f); q.Write(0f);q.Write(0f);q.Write(1f); q.Write(0f);q.Write(0f);q.Write(0f);
         }
 
-        private static void WriteBinarySubObject(BinaryWriter owner,MeshPrimitive m,int[] pointIndices,int[] normalIndices,int[] uvIndices,int[] faceNormalIndices,int primStateIndex,int shaderIndex,int sortVectorIndex,int volumeIndex,int matrixCount)
+        private static void WriteBinarySubObject(BinaryWriter owner,MeshPrimitive m,int[] pointIndices,int[] normalIndices,int[] uvIndices,int[] faceNormalIndices,int primStateIndex,int vertexStateIndex,int shaderIndex,int sortVectorIndex,int volumeIndex,int matrixCount)
         {
             int tri=m.Indices.Count/3,count=m.Vertices.Count;
             uint subFlags=(uint)(IsSortedSubObject(m.Material)?0x100:0);
@@ -1191,7 +1203,7 @@ namespace MstsDynamicTrackConverter
                         JinxBlock(vs,T_VERTEX,"",delegate(BinaryWriter v){v.Write((uint)0);v.Write(pi);v.Write(ni);v.Write((uint)0xff969696U);v.Write((uint)0xff808080U);JinxBlock(v,T_VERTEX_UVS,"",delegate(BinaryWriter u){u.Write(1);u.Write(ui);});});
                     }
                 });
-                JinxBlock(so,T_VERTEX_SETS,"",delegate(BinaryWriter sets){sets.Write(1);JinxBlock(sets,T_VERTEX_SET,"",delegate(BinaryWriter q){q.Write(0);q.Write(0);q.Write(count);});});
+                JinxBlock(so,T_VERTEX_SETS,"",delegate(BinaryWriter sets){sets.Write(1);JinxBlock(sets,T_VERTEX_SET,"",delegate(BinaryWriter q){q.Write(vertexStateIndex);q.Write(0);q.Write(count);});});
                 JinxBlock(so,T_PRIMITIVES,"",delegate(BinaryWriter ps)
                 {
                     ps.Write(2);

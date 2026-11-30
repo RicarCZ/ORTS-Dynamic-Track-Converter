@@ -24,6 +24,13 @@ profily zpracovává (parser "extrude", generateCurve a zápis uv_points):
 - proměnná $... je jeden řádek, chybějící koncová uvozovka nevadí (DynaTrax ji ořezává).
   Nově se načtou default.profile, tex_Tr321.profile, Tor_mostowy.profile, Tor_z_odb.profile.
 
+- material=ID (obrázek,mipbias,shader,filtr,osvětlení,alphatest,zbuffer,uscale,vscale):
+  osvětlení OptSpecular0/25/750, OptFullBright, Cruciform, CruciformLong, OptHalfBright,
+  DarkShade = světelný materiál -5 až -12 (vlastní vtx_state), alphatest none/trans = 0/1,
+  zbuffer none/normal/write/test = 0/1/2/3. Dříve se tyto hodnoty odhadovaly podle názvu
+  materiálu (např. štěrk měl ZBufMode 3 místo 1, upevnění bez alpha testu, temeno kolejnic
+  bez lesku OptSpecular25). Neplatná hodnota je chyba profilu jako v DynaTraxu.
+
 Binární .dpp profily (DynaTrax 0.62) zůstávají beze změny.
 
 Dělení oblouků a přímých u starých .profile - přesně podle DynaTrax 0.52

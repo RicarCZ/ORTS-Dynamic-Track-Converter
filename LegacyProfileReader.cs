@@ -334,6 +334,11 @@ namespace MstsDynamicTrackConverter
                 if (a.Count > 1 && float.TryParse(a[1].Trim(), NumberStyles.Float, Inv, out mip)) lm.Material.MipBias = mip;
                 lm.Material.Shader = a.Count > 2 ? a[2].Trim() : "TexDiff";
                 lm.Material.Filter = a.Count > 3 ? a[3].Trim() : "LinearMipLinear";
+                lm.Material.FromLegacyProfile = true;
+                // DynaTrax 0.52: material=ID (image,mipbias,shader,filter,lighting,alphatest,zbuffer,uscale,vscale)
+                if (a.Count > 4) lm.Material.LightMaterial = LegacyLighting(id, a[4]);
+                if (a.Count > 5) lm.Material.AlphaTestMode = LegacyAlphaTest(id, a[5]);
+                if (a.Count > 6) lm.Material.Flags = LegacyZBuffer(id, a[6]);
                 if (a.Count > 8)
                 {
                     float ra, rb;
@@ -343,6 +348,45 @@ namespace MstsDynamicTrackConverter
                 result[id] = lm;
             }
             return result;
+        }
+
+        // Mapování přesně podle DynaTrax 0.52; neznámá hodnota je v DynaTraxu chyba profilu.
+        private static int LegacyLighting(string id, string value)
+        {
+            switch (value.Trim().ToLowerInvariant())
+            {
+                case "optspecular0": return -5;
+                case "optspecular25": return -6;
+                case "optspecular750": return -7;
+                case "optfullbright": return -8;
+                case "cruciform": return -9;
+                case "cruciformlong": return -10;
+                case "opthalfbright": return -11;
+                case "darkshade": return -12;
+            }
+            throw new InvalidDataException(string.Format(Inv,Localizer.T("Materiál {0}: neznámý typ osvětlení '{1}'."),id,value.Trim()));
+        }
+
+        private static int LegacyAlphaTest(string id, string value)
+        {
+            switch (value.Trim().ToLowerInvariant())
+            {
+                case "none": return 0;
+                case "trans": return 1;
+            }
+            throw new InvalidDataException(string.Format(Inv,Localizer.T("Materiál {0}: neplatný alpha test '{1}' (má být none nebo trans)."),id,value.Trim()));
+        }
+
+        private static int LegacyZBuffer(string id, string value)
+        {
+            switch (value.Trim().ToLowerInvariant())
+            {
+                case "none": return 0;
+                case "normal": return 1;
+                case "write": return 2;
+                case "test": return 3;
+            }
+            throw new InvalidDataException(string.Format(Inv,Localizer.T("Materiál {0}: neplatný z-buffer '{1}' (má být none, normal, write nebo test)."),id,value.Trim()));
         }
 
         private static Dictionary<string, string> ParseVariables(string text)

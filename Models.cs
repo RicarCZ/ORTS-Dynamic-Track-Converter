@@ -132,6 +132,9 @@ namespace MstsDynamicTrackConverter
         public int Flags = int.MinValue;
         public int AlphaTestMode = int.MinValue;
         public float MipBias = float.NaN;
+        // Materiál ze starého textového .profile (DynaTrax 0.52): LightMaterial, AlphaTestMode
+        // a Flags (= ZBufMode) pocházejí přímo z řádku material= a zapisují se bez heuristik.
+        public bool FromLegacyProfile;
         public DppMaterial Clone()
         {
             return (DppMaterial)MemberwiseClone();
