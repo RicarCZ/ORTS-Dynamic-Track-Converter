@@ -1,0 +1,131 @@
+ORTS Dynamic Track Converter - přehled změn
+==========================================
+
+Nejnovější verze je nahoře.
+
+
+VERZE 1.2
+=========
+
+Hlavní cíl verze: výsledné modely mají odpovídat původnímu DynaTraxu. Pravidla jsou
+převzata přímo z kódu DynaTraxu (dynatrax.exe 0.52 pro textové .profile,
+dynatrax_v0.62.exe pro binární .dpp) a ověřena porovnáním s modely, které DynaTrax
+skutečně vytvořil.
+
+
+Binární profily .dpp (DynaTrax 0.62)
+------------------------------------
+Generování je napsané znovu podle DynaTraxu 0.62 (common.makeShape,
+getVectorByDistance, mstsShapeClass.addFaces) - nový soubor ShapeWriter062.cs.
+
+- Dělení podél koleje: kolej se prochází v krocích minSegLen a řez vznikne při změně
+  směru o minSegAng nebo po délce maxSegLen (všechny hodnoty se dělí kvalitou LOD).
+  Řezy leží na násobcích minSegLen, poslední na konci koleje. Dříve se dělilo po
+  úsecích podle úhlu s empirickou korekcí 4/3.
+- UV: na podélně opakované ose se použije vzdálenost/scale místo hodnoty z bodu,
+  zapisuje se (U, -V). Podélná textura štěrku a pražců už neběží obráceně.
+- Normály podle smoothing_group: 0 = plochá normála trojúhelníku, jinak součet normál
+  ploch stejné skupiny v objektu se shodnou polohou bodu. Zaokrouhlení bodů na 4,
+  UV na 5 a normál na 4 desetinná místa.
+- Nově se generují koncové plochy (EndShape, typ 1 - konce kolejnic, štěrku, trolejí,
+  zrcadlení mirrorX/Z) a klony podél koleje (ShapeArray, typ 2 - např. věšáky
+  trolejí). Dříve se přeskakovaly.
+- Trolej i kabel LZB se generují celé.
+- Počátek objektu (matice) se přičte k vrcholům, vypnutý LOD (drop) se negeneruje,
+  vzdálenost LOD se bere přesně z profilu (bez úpravy 840 -> 800).
+- Světelný materiál, alpha test a z-buffer se berou přímo z materiálu profilu.
+- Nástroje bez bodů (např. tbase_layer v db22_*) se přeskočí; DynaTrax by u nich
+  generování přerušil.
+- Odstraněn starý odhadovaný generátor (dělení podle úhlu, rozpoznávání pražců,
+  vyhlazování náspu podle názvu materiálu, WorldScanner.BuildPathDynaTrax).
+
+
+Staré textové profily .profile (DynaTrax 0.52)
+----------------------------------------------
+Načítání (LegacyProfileReader):
+- bod s přesně 5 hodnotami = (x,y,z,u,v); bod s jiným počtem hodnot (např. 6 v DB3)
+  zopakuje předchozí bod, stejně jako DynaTrax,
+- tečka hned za bodem "(a)(b).(c)" ukončuje pás; změna [MATERIÁLU] bez tečky pás
+  nepřeruší - vznikne spojovací plocha s materiálem prvního bodu,
+- tag [MATERIÁL,uscale,vscale,uoffset,voffset] - nepovinné parametry přepisují
+  opakování textury a přidávají posun UV (dříve končil chybou),
+- uscale > 0: U = délka/uscale + uoffset, V = v + voffset (u z bodu se ignoruje);
+  uscale = 0: U = u + uoffset, V = délka/vscale + voffset (v z bodu se ignoruje).
+  Opraveno tím vnější upevnění v DB3 ($screws s U=7.3/0.3),
+- do Shape se zapisuje (U, 1 - V); podélné V už není zrcadlově otočené,
+- material=ID (obrázek,mipbias,shader,filtr,osvětlení,alphatest,zbuffer,uscale,vscale):
+  osvětlení OptSpecular0/25/750, OptFullBright, Cruciform, CruciformLong,
+  OptHalfBright, DarkShade = světelný materiál -5 až -12; alphatest none/trans;
+  zbuffer none/normal/write/test. Dříve se odhadovalo podle názvu materiálu
+  (štěrk měl ZBufMode 3 místo 1, upevnění bez alpha testu, temeno kolejnic bez
+  lesku). Neplatná hodnota je chyba profilu jako v DynaTraxu,
+- proměnná $... je jeden řádek, chybějící koncová uvozovka nevadí. Nově se načtou
+  i default.profile, tex_Tr321.profile, Tor_mostowy.profile a Tor_z_odb.profile,
+- degrade se čte jako celé číslo (výchozí 1, 2, 4 ...) a lze ho zadat i uvnitř
+  object { }; minSegAngle / maxSegAngle / minSegLength / maxSegLength platí podle
+  pořadí v souboru, hodnota uvnitř object { } jen pro daný objekt.
+
+Generování (ShapeWriter, WorldEngine):
+- oblouk: n = floor(úhel / minSegAngle), úprava podle maxSegLength a minSegLength,
+  potom n = round(n / degrade); LOD0 nejméně 3 díly, další LOD nejméně 2,
+- přímá: n = floor(délka / maxSegLength / degrade), nejméně 1,
+- každý úsek koleje je samostatný pás, podélná souřadnice textury = délka oblouku,
+- vzdálenost LOD0 = lods[0] + polovina délky každého úseku; sousední LOD se stejným
+  počtem vrcholů se sloučí,
+- síť se tvoří po objektech jako v DynaTraxu (processMesh); normála bodu je průměr
+  normál okolních ploch se stejným světelným stavem, nenormalizovaný, zaokrouhlený
+  na 0,001 (dříve plochá normála každé hrany - ostřejší světelné přechody),
+- endshape= (čelní plochy) se nově generuje na začátku a konci koleje,
+- tunelové plochy (TUBUS/TUNFLOOR) se na koncích prodlouží o 20 mm (vlastní
+  funkce DTC pro styky tunelových dílů).
+
+
+Ověření
+-------
+Porovnání poloh (do 1 mm), UV a normál všech vrcholů s modely DynaTraxu, se
+skutečnou geometrií kolejí z TDB:
+- .dpp, trať 042: DynaTrax-5346 a -6902 100 %, -1512 99,8 %, -2706 98,6 %,
+  -2434 (USTracks) 98,4 % (zbytek jsou vrcholy na hraně 1mm tolerance);
+  trolej s věšáky (DynaTrax-40435, -40054, -40313) 100 %,
+- .profile, trať Břeclav - Praha: DynaTrax-1011 (Track_BP-B) - shodné vzdálenosti
+  LOD, počty trojúhelníků a štěrk, kolejnice +-1 mm,
+- shodné jsou i shadery, textury, osvětlení, alpha test, z-buffer a soubor .sd.
+
+Zbývající rozdíly bez vlivu na vzhled: DTC zapisuje jednu matici a sub-objekty podle
+materiálu, DynaTrax matici a sub-objekty pro každý objekt profilu. Kde by DynaTrax
+zapsal nulovou normálu, DTC použije normálu plochy (Open Rails nulovou normálu
+nepřijme).
+
+
+Program
+-------
+- Soubor .sd se vytváří vždy (jako v DynaTraxu); zatržítko "Vytvářet .sd" odstraněno.
+- Odstraněno zatržítko "Povolit nepodporované prvky" - generátor už žádné prvky
+  profilu nepřeskakuje.
+- Panel Profil ukazuje, co se skutečně vygeneruje: u .dpp počty vytažených vrstev,
+  koncových ploch a klonů a zvláštní prvky (trolej, LZB), u .profile počty řádků
+  profile= a endshape=.
+- Titulek okna "ORTS Dynamic Track Converter 1.2".
+
+
+Sestavení a projekt
+-------------------
+- build.bat: bez BOM, kompiluje všechny *.cs, .exe nahradí jen při úspěšné
+  kompilaci, pozná zamčený .exe (běžící program), celý výstup kompilátoru ukládá
+  do build_log.txt, parametr nopause pro automatické sestavení.
+- Projekt je na GitHubu: https://github.com/RicarCZ/ORTS-Dynamic-Track-Converter
+  .exe, build_log.txt a profily (vlastní i převzaté) se do repozitáře neukládají.
+
+
+Dokumentace
+-----------
+- README přepsán na aktuální popis programu a převeden do Markdownu (README.md),
+  aby se zobrazoval na stránce repozitáře na GitHubu.
+- Návod ORTS_Dynamic_Track_Converter_Navod_CZ.docx aktualizován pro verzi 1.2
+  (nová kapitola Profily, soubory .sd, zálohy, panel Profil).
+
+
+STARŠÍ VERZE
+============
+Verze 1.0 až 1.1.19 vznikaly před založením repozitáře; jejich podrobné poznámky
+nejsou součástí projektu.
