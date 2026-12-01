@@ -955,21 +955,57 @@ namespace MstsDynamicTrackConverter
                     texNames.CopyTo(texArr);
                     Array.Sort(texArr,StringComparer.OrdinalIgnoreCase);
                     b.AppendLine(Localizer.T("Textury profilu: ")+(texArr.Length==0?"—":string.Join(", ",texArr)));
-                    b.AppendLine(Localizer.T("UV: U = profil U, V = 1 - profil V; podélný posun = 1/RepeatA a 1/RepeatB"));
-
-                    int continuous=0,sleepers=0,special=0;
-                    foreach(DppGroup g in p.Groups)
-                        foreach(DppPrimitive x in g.Primitives)
+                    // Souhrn podle toho, co generátor skutečně vytvoří (.dpp = DynaTrax 0.62,
+                    // .profile = DynaTrax 0.52). Počítají se jen prvky aktivních LOD/objektů.
+                    bool isDpp=raw.Package!=null && !string.IsNullOrEmpty(raw.Package.FilePath) && raw.Package.FilePath.EndsWith(".dpp",StringComparison.OrdinalIgnoreCase);
+                    if(isDpp)
+                    {
+                        b.AppendLine(Localizer.T("Generování podle DynaTrax 0.62: podél koleje U = vzdálenost/uScale, V = vzdálenost/vScale; zapisuje se (U, -V)"));
+                        Dictionary<string,DppGroup> gById=new Dictionary<string,DppGroup>(StringComparer.OrdinalIgnoreCase);
+                        foreach(DppGroup g in p.Groups)if(!string.IsNullOrEmpty(g.Id))gById[g.Id]=g;
+                        HashSet<string> seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        int[] byType=new int[3]; bool wire=false, lzb=false;
+                        foreach(DppLod ll in p.Lods)
                         {
-                            if(x.Vertices.Count<2)continue;
-                            string sem=((g.Id??"")+" "+(x.Id??"")+" "+(x.MaterialRef??"")).ToLowerInvariant();
-                            if(sem.Contains("sleeper")||sem.Contains("layer_t"))sleepers++;
-                            else if(x.SubType==0&&(x.Kind==0||x.Kind==1||x.Kind==2))continuous++;
-                            else special++;
+                            if(ll.Disabled)continue;
+                            foreach(DppLodSubObject so in ll.SubObjects)
+                            {
+                                if(so.Disabled)continue;
+                                foreach(DppLodRef rr in so.Groups)
+                                {
+                                    DppGroup g;
+                                    if(rr.Disabled||!gById.TryGetValue(LastRefPart(rr.GroupId),out g)||g.Disabled)continue;
+                                    foreach(DppPrimitive x in g.Primitives)
+                                    {
+                                        if(x.Disabled||x.SubType<0||x.SubType>2||x.Vertices.Count<(x.SubType==0?2:3))continue;
+                                        if(!seen.Add(g.Id+"/"+x.Id))continue;
+                                        byType[x.SubType]++;
+                                        string sem=((g.Id??"")+" "+(x.Id??"")).ToLowerInvariant();
+                                        if(sem.Contains("wire")||sem.Contains("hanger")||sem.Contains("layer_w"))wire=true;
+                                        if(sem.Contains("lzb"))lzb=true;
+                                    }
+                                }
+                            }
                         }
-                    b.AppendLine(Localizer.T("Kontinuální vrstvy: ")+continuous);
-                    b.AppendLine(Localizer.T("Pražcové vrstvy: ")+sleepers);
-                    b.AppendLine(Localizer.T("Další/speciální: ")+special);
+                        b.AppendLine(Localizer.T("Vytažené vrstvy (typ 0): ")+byType[0]);
+                        b.AppendLine(Localizer.T("Koncové plochy (typ 1): ")+byType[1]);
+                        b.AppendLine(Localizer.T("Klony podél koleje (typ 2): ")+byType[2]);
+                        if(wire||lzb)
+                        {
+                            List<string> sp=new List<string>();
+                            if(wire)sp.Add(Localizer.T("trolej"));
+                            if(lzb)sp.Add("LZB");
+                            b.AppendLine(Localizer.T("Zvláštní prvky (generují se): ")+string.Join(", ",sp.ToArray()));
+                        }
+                    }
+                    else
+                    {
+                        b.AppendLine(Localizer.T("Generování podle DynaTrax 0.52: podél koleje U = vzdálenost/uScale nebo V = vzdálenost/vScale; zapisuje se (U, 1 - V)"));
+                        int lines=0,ends=0;
+                        foreach(DppGroup g in p.Groups){ if(g.LegacyPoints==null)continue; if(g.LegacyEndShape)ends++; else lines++; }
+                        b.AppendLine(Localizer.T("Řádky profile=: ")+lines);
+                        b.AppendLine(Localizer.T("Řádky endshape=: ")+ends);
+                    }
 
                     b.AppendLine();
                     b.AppendLine(Localizer.T("Mapování DPP vrstvy → textura → UV/m:"));
@@ -986,7 +1022,7 @@ namespace MstsDynamicTrackConverter
                                 texture=string.IsNullOrEmpty(mm.Texture)?Localizer.T("<bez textury>"):mm.Texture;
                             double du=(!float.IsNaN(x.RepeatA)&&x.RepeatA>0.0001f)?1.0/x.RepeatA:0.0;
                             double dv=(!float.IsNaN(x.RepeatB)&&x.RepeatB>0.0001f)?1.0/x.RepeatB:0.0;
-                            b.AppendLine(string.Format(CultureInfo.InvariantCulture,"  {0}.{1} → {2} → ({3:0.####}, {4:0.####})",g.Id,x.Id,texture,du,dv));
+                            b.AppendLine(string.Format(CultureInfo.InvariantCulture,"  {0}.{1} → {2} → ({3:0.####}, {4:0.####})",g.Id,x.Id,texture,du,dv)+(x.SubType!=0?" ["+Localizer.T("typ")+" "+x.SubType.ToString(CultureInfo.InvariantCulture)+"]":""));
                             shown++;
                             if(shown>=30){b.AppendLine(Localizer.T("  ... další vrstvy nezobrazeny"));break;}
                         }
