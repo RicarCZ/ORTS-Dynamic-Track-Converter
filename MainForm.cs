@@ -152,7 +152,7 @@ namespace MstsDynamicTrackConverter
         DataGridView grid=new DataGridView(); TrackPreviewPanel preview=new TrackPreviewPanel(); ProfilePreviewPanel profilePreviewTech=new ProfilePreviewPanel();
         ContextMenuStrip gridMenu=new ContextMenuStrip(), settingsMenu=new ContextMenuStrip(); ToolStripMenuItem openShapeViewerMenu=new ToolStripMenuItem(), setFfeditMenu=new ToolStripMenuItem(), setShapeViewerMenu=new ToolStripMenuItem(), languageMenu=new ToolStripMenuItem(), langAutoMenu=new ToolStripMenuItem(), langCsMenu=new ToolStripMenuItem(), langEnMenu=new ToolStripMenuItem(), langRuMenu=new ToolStripMenuItem();
         readonly Dictionary<Control,string> originalControlTexts=new Dictionary<Control,string>(); readonly Dictionary<ToolStripItem,string> originalMenuTexts=new Dictionary<ToolStripItem,string>(); readonly Dictionary<DataGridViewColumn,string> originalColumnTexts=new Dictionary<DataGridViewColumn,string>();
-        Label status=new Label(), packageInfo=new Label(), selectedCount=new Label(), tileFilterInfo=new Label(), loadPercent=new Label(); CheckBox generateSd=new CheckBox(); ProgressBar loadProgress=new ProgressBar();
+        Label status=new Label(), packageInfo=new Label(), selectedCount=new Label(), tileFilterInfo=new Label(), loadPercent=new Label(); ProgressBar loadProgress=new ProgressBar();
         int selectionAnchor=-1; bool bulkCheckUpdate=false, tileFilterUpdating=false;
         readonly DppCatalog catalog=new DppCatalog(); readonly List<DynTrackRecord> tracks=new List<DynTrackRecord>(); readonly HashSet<string> checkedTrackKeys=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         readonly AppSettings settings=AppSettings.Load();
@@ -226,7 +226,7 @@ namespace MstsDynamicTrackConverter
 
         void BuildUi()
         {
-            TableLayoutPanel root=new TableLayoutPanel(); root.Dock=DockStyle.Fill; root.RowCount=4; root.ColumnCount=1; root.RowStyles.Add(new RowStyle(SizeType.Absolute,84)); root.RowStyles.Add(new RowStyle(SizeType.Absolute,163)); root.RowStyles.Add(new RowStyle(SizeType.Percent,100)); root.RowStyles.Add(new RowStyle(SizeType.Absolute,48)); Controls.Add(root);
+            TableLayoutPanel root=new TableLayoutPanel(); root.Dock=DockStyle.Fill; root.RowCount=4; root.ColumnCount=1; root.RowStyles.Add(new RowStyle(SizeType.Absolute,84)); root.RowStyles.Add(new RowStyle(SizeType.Absolute,131)); root.RowStyles.Add(new RowStyle(SizeType.Percent,100)); root.RowStyles.Add(new RowStyle(SizeType.Absolute,48)); Controls.Add(root);
 
             TableLayoutPanel route=new TableLayoutPanel(); route.Dock=DockStyle.Fill; route.ColumnCount=8; route.RowCount=2; route.RowStyles.Add(new RowStyle(SizeType.Absolute,40)); route.RowStyles.Add(new RowStyle(SizeType.Absolute,44)); route.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,90)); route.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); route.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,94)); route.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,126)); route.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,120)); route.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,132)); route.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,126)); route.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,120));
             route.Controls.Add(new Label{Text="Trať:",Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft},0,0); route.Controls.Add(routeBox,1,0); routeBox.Dock=DockStyle.Fill;
@@ -254,17 +254,16 @@ namespace MstsDynamicTrackConverter
             route.SetColumnSpan(progressHost,7); route.Controls.Add(progressHost,1,1);
             root.Controls.Add(route,0,0);
 
-            TableLayoutPanel prof=new TableLayoutPanel();prof.Dock=DockStyle.Fill;prof.Margin=new Padding(0,3,0,0);prof.Padding=System.Windows.Forms.Padding.Empty;prof.ColumnCount=6;prof.RowCount=5;prof.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,90));prof.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,35));prof.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,85));prof.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,45));prof.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,130));prof.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,20));
-            for(int _r=0;_r<5;_r++) prof.RowStyles.Add(new RowStyle(SizeType.Absolute,32));
+            TableLayoutPanel prof=new TableLayoutPanel();prof.Dock=DockStyle.Fill;prof.Margin=new Padding(0,3,0,0);prof.Padding=System.Windows.Forms.Padding.Empty;prof.ColumnCount=6;prof.RowCount=4;prof.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,90));prof.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,35));prof.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,85));prof.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,45));prof.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,130));prof.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,20));
+            for(int _r=0;_r<4;_r++) prof.RowStyles.Add(new RowStyle(SizeType.Absolute,32));
 
             prof.Controls.Add(UiLabel("Balíček:"),0,0); AlignField(packageBox);packageBox.DropDownStyle=ComboBoxStyle.DropDownList;packageBox.SelectedIndexChanged+=PackageChanged;prof.Controls.Add(packageBox,1,0);
             prof.Controls.Add(UiLabel("Profil:"),2,0); AlignField(profileBox);profileBox.DropDownStyle=ComboBoxStyle.DropDownList;profileBox.SelectedIndexChanged+=ProfileChanged;prof.Controls.Add(profileBox,3,0);
             Button addDpp=new Button{Text="Přidat profil...",Dock=DockStyle.Fill,Margin=new Padding(3,3,3,3)};StyleActionButton(addDpp,"load",16);addDpp.Click+=AddDpp;prof.Controls.Add(addDpp,4,0); packageInfo.Dock=DockStyle.Fill;packageInfo.TextAlign=ContentAlignment.MiddleLeft;packageInfo.Margin=new Padding(3,3,3,3);prof.Controls.Add(packageInfo,5,0);
-            generateSd.Text="Vytvářet .sd (DynaTrax, Alternative Texture 2)";generateSd.Checked=true;generateSd.Dock=DockStyle.Fill;generateSd.Margin=new Padding(3,3,3,3);prof.SetColumnSpan(generateSd,3);prof.Controls.Add(generateSd,0,1);
-            prof.Controls.Add(UiLabel("Čtverec:"),0,2); AlignField(tileFilterBox);tileFilterBox.DropDownStyle=ComboBoxStyle.DropDownList;tileFilterBox.SelectedIndexChanged+=TileFilterChanged;prof.Controls.Add(tileFilterBox,1,2); tileFilterInfo.Dock=DockStyle.Fill;tileFilterInfo.TextAlign=ContentAlignment.MiddleLeft;tileFilterInfo.Margin=new Padding(3,3,3,3);prof.SetColumnSpan(tileFilterInfo,4);prof.Controls.Add(tileFilterInfo,2,2);
-            prof.Controls.Add(UiLabel("Stav:"),0,3); AlignField(stateFilterBox);stateFilterBox.DropDownStyle=ComboBoxStyle.DropDownList;stateFilterBox.Items.AddRange(new object[]{"Vše","Nepřevedené","Převedené"});stateFilterBox.SelectedIndex=0;stateFilterBox.SelectedIndexChanged+=StateFilterChanged;prof.Controls.Add(stateFilterBox,1,3);
-            prof.Controls.Add(UiLabel("UID:"),2,3);AlignField(uidSearchBox);uidSearchBox.TextChanged+=UidSearchChanged;prof.Controls.Add(uidSearchBox,3,3);Button clearUid=new Button{Text="Vymazat UID",Dock=DockStyle.Fill,Margin=new Padding(3,3,3,3)};StyleActionButton(clearUid,"clear",16);clearUid.Click+=delegate{uidSearchBox.Clear();uidSearchBox.Focus();};prof.Controls.Add(clearUid,4,3);prof.Controls.Add(UiLabel("hledá i část UID"),5,3);
-            prof.Controls.Add(UiLabel("Kontrola:"),0,4);AlignField(problemFilterBox);problemFilterBox.DropDownStyle=ComboBoxStyle.DropDownList;problemFilterBox.Items.AddRange(new object[]{"Vše","Problémové","Varování","Chyby","OK"});problemFilterBox.SelectedIndex=0;problemFilterBox.SelectedIndexChanged+=ProblemFilterChanged;prof.Controls.Add(problemFilterBox,1,4);Label diagHint=UiLabel("Předběžná kontrola geometrie, UID, TDB a .s odkazů");prof.SetColumnSpan(diagHint,4);prof.Controls.Add(diagHint,2,4);
+            prof.Controls.Add(UiLabel("Čtverec:"),0,1); AlignField(tileFilterBox);tileFilterBox.DropDownStyle=ComboBoxStyle.DropDownList;tileFilterBox.SelectedIndexChanged+=TileFilterChanged;prof.Controls.Add(tileFilterBox,1,1); tileFilterInfo.Dock=DockStyle.Fill;tileFilterInfo.TextAlign=ContentAlignment.MiddleLeft;tileFilterInfo.Margin=new Padding(3,3,3,3);prof.SetColumnSpan(tileFilterInfo,4);prof.Controls.Add(tileFilterInfo,2,1);
+            prof.Controls.Add(UiLabel("Stav:"),0,2); AlignField(stateFilterBox);stateFilterBox.DropDownStyle=ComboBoxStyle.DropDownList;stateFilterBox.Items.AddRange(new object[]{"Vše","Nepřevedené","Převedené"});stateFilterBox.SelectedIndex=0;stateFilterBox.SelectedIndexChanged+=StateFilterChanged;prof.Controls.Add(stateFilterBox,1,2);
+            prof.Controls.Add(UiLabel("UID:"),2,2);AlignField(uidSearchBox);uidSearchBox.TextChanged+=UidSearchChanged;prof.Controls.Add(uidSearchBox,3,2);Button clearUid=new Button{Text="Vymazat UID",Dock=DockStyle.Fill,Margin=new Padding(3,3,3,3)};StyleActionButton(clearUid,"clear",16);clearUid.Click+=delegate{uidSearchBox.Clear();uidSearchBox.Focus();};prof.Controls.Add(clearUid,4,2);prof.Controls.Add(UiLabel("hledá i část UID"),5,2);
+            prof.Controls.Add(UiLabel("Kontrola:"),0,3);AlignField(problemFilterBox);problemFilterBox.DropDownStyle=ComboBoxStyle.DropDownList;problemFilterBox.Items.AddRange(new object[]{"Vše","Problémové","Varování","Chyby","OK"});problemFilterBox.SelectedIndex=0;problemFilterBox.SelectedIndexChanged+=ProblemFilterChanged;prof.Controls.Add(problemFilterBox,1,3);Label diagHint=UiLabel("Předběžná kontrola geometrie, UID, TDB a .s odkazů");prof.SetColumnSpan(diagHint,4);prof.Controls.Add(diagHint,2,3);
             root.Controls.Add(prof,0,1);
 
             SplitContainer split=new SplitContainer();split.Dock=DockStyle.Fill;split.Orientation=Orientation.Vertical;split.SplitterDistance=800;root.Controls.Add(split,0,2);
@@ -1151,7 +1150,7 @@ namespace MstsDynamicTrackConverter
             List<DynTrackRecord> sel=CheckedTracks();if(sel.Count==0){MessageBox.Show(this,Localizer.T("Označ alespoň jednu kolej."));return;}DppProfile p;try{p=SelectedResolved();}catch(Exception ex){MessageBox.Show(this,ex.Message);return;}if(p==null){MessageBox.Show(this,Localizer.T("Vyber profil koleje."));return;}
             if(!CheckShapeConflicts(sel,p))return;
             string shapes=Path.Combine(routeBox.Text.Trim(),"SHAPES");if(!Directory.Exists(shapes))Directory.CreateDirectory(shapes);int ok=0;List<string>warnings=new List<string>();Cursor=Cursors.WaitCursor;
-            try{foreach(DynTrackRecord d in sel){string outp=Path.Combine(shapes,ShapeName(d,p));ShapeBuildResult r=ShapeGenerator.Generate(d,p,outp,ffeditBox.Text.Trim(),generateSd.Checked);ok++;warnings.AddRange(r.Warnings);status.Text=string.Format(CultureInfo.InvariantCulture,Localizer.T("Generuji {0}/{1}"),ok,sel.Count);Application.DoEvents();}string summary=string.Format(CultureInfo.InvariantCulture,Localizer.T("Vygenerováno .s: {0}"),ok)+(generateSd.Checked?" + .sd":" (bez .sd)")+"\r\n"+Localizer.T("WORLD nebyl změněn.");if(warnings.Count>0)summary+="\r\n"+string.Format(CultureInfo.InvariantCulture,Localizer.T("Upozornění: {0}"),warnings.Count);MessageBox.Show(this,summary,Localizer.T("Hotovo"),MessageBoxButtons.OK,MessageBoxIcon.Information);}catch(Exception ex){MessageBox.Show(this,ex.Message,Localizer.T("Generování .s"),MessageBoxButtons.OK,MessageBoxIcon.Error);}finally{Cursor=Cursors.Default;}
+            try{foreach(DynTrackRecord d in sel){string outp=Path.Combine(shapes,ShapeName(d,p));ShapeBuildResult r=ShapeGenerator.Generate(d,p,outp,ffeditBox.Text.Trim());ok++;warnings.AddRange(r.Warnings);status.Text=string.Format(CultureInfo.InvariantCulture,Localizer.T("Generuji {0}/{1}"),ok,sel.Count);Application.DoEvents();}string summary=string.Format(CultureInfo.InvariantCulture,Localizer.T("Vygenerováno .s: {0}"),ok)+" + .sd"+"\r\n"+Localizer.T("WORLD nebyl změněn.");if(warnings.Count>0)summary+="\r\n"+string.Format(CultureInfo.InvariantCulture,Localizer.T("Upozornění: {0}"),warnings.Count);MessageBox.Show(this,summary,Localizer.T("Hotovo"),MessageBoxButtons.OK,MessageBoxIcon.Information);}catch(Exception ex){MessageBox.Show(this,ex.Message,Localizer.T("Generování .s"),MessageBoxButtons.OK,MessageBoxIcon.Error);}finally{Cursor=Cursors.Default;}
         }
 
         void ConvertSelected(object sender,EventArgs e)
@@ -1187,7 +1186,7 @@ namespace MstsDynamicTrackConverter
                 {
                     string name=ShapeName(d,p);
                     string stagePath=Path.Combine(staged,name);
-                    ShapeBuildResult r=ShapeGenerator.Generate(d,p,stagePath,ffeditBox.Text.Trim(),generateSd.Checked);
+                    ShapeBuildResult r=ShapeGenerator.Generate(d,p,stagePath,ffeditBox.Text.Trim());
                     names[ConversionEngine.TrackKey(d)]=name;
                     warns.AddRange(r.Warnings);
                 }
@@ -1204,8 +1203,7 @@ namespace MstsDynamicTrackConverter
                     if(File.Exists(outp))File.Copy(outp,Path.Combine(oldShapes,name),true);
                     if(File.Exists(sdOut))File.Copy(sdOut,Path.Combine(oldShapes,sdName),true);
                     File.Copy(stagePath,outp,true);
-                    if(File.Exists(sdStage)) File.Copy(sdStage,sdOut,true);
-                    else if(File.Exists(sdOut)) File.Delete(sdOut); // diagnostika: starý .sd nesmí ovlivnit OR test
+                    File.Copy(sdStage,sdOut,true);
                     generated.Add(outp); generated.Add(sdOut);
                 }
                 shapesCommitted=true;
@@ -1302,7 +1300,7 @@ namespace MstsDynamicTrackConverter
                     string currentBase=Path.GetFileName((d.ShapeFileName??"").Replace('\\','/'));
                     if(IsDtcShapeName(currentBase) && !string.Equals(currentBase,name,StringComparison.OrdinalIgnoreCase))
                         oldDtcToDelete[ConversionEngine.TrackKey(d)]=currentBase;
-                    ShapeBuildResult r=ShapeGenerator.Generate(d,p,stagePath,ffeditBox.Text.Trim(),generateSd.Checked);
+                    ShapeBuildResult r=ShapeGenerator.Generate(d,p,stagePath,ffeditBox.Text.Trim());
                     names[ConversionEngine.TrackKey(d)]=name;warns.AddRange(r.Warnings);
                 }
                 foreach(DynTrackRecord d in sel)
@@ -1319,7 +1317,7 @@ namespace MstsDynamicTrackConverter
                     }
                     if(File.Exists(outp))File.Copy(outp,Path.Combine(oldShapes,name),true);
                     if(File.Exists(sdOut))File.Copy(sdOut,Path.Combine(oldShapes,sdName),true);
-                    File.Copy(stagePath,outp,true);if(File.Exists(sdStage))File.Copy(sdStage,sdOut,true);else if(File.Exists(sdOut))File.Delete(sdOut);
+                    File.Copy(stagePath,outp,true);File.Copy(sdStage,sdOut,true);
                     generated.Add(outp);generated.Add(sdOut);
                 }
                 shapesCommitted=true;

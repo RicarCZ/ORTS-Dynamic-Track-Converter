@@ -22,7 +22,7 @@ namespace MstsDynamicTrackConverter
             public readonly List<MeshPrimitive> Meshes = new List<MeshPrimitive>();
         }
 
-        public static ShapeBuildResult Generate(DynTrackRecord track, DppProfile resolved, string outputPath, string ffedit, bool generateSd)
+        public static ShapeBuildResult Generate(DynTrackRecord track, DppProfile resolved, string outputPath, string ffedit)
         {
             if (track == null) throw new ArgumentNullException("track");
             if (resolved == null) throw new ArgumentNullException("resolved");
@@ -107,11 +107,8 @@ namespace MstsDynamicTrackConverter
             ValidateForOpenRails(lodSets);
             double minX, minY, minZ, maxX, maxY, maxZ;
             WriteMstsShape(outputPath, resolved, lodSets, out minX, out minY, out minZ, out maxX, out maxY, out maxZ);
-            string sdPath = Path.ChangeExtension(outputPath, ".sd");
-            if (generateSd)
-                WriteShapeDescriptor(outputPath, minX, minY, minZ, maxX, maxY, maxZ);
-            else if (File.Exists(sdPath))
-                File.Delete(sdPath);
+            // .sd se vytváří vždy - stejně jako DynaTrax (ESD_Alternative_Texture 2 pro zimní textury).
+            WriteShapeDescriptor(outputPath, minX, minY, minZ, maxX, maxY, maxZ);
 
             // 1.0 BINARY CORE zapisuje přímo DynaTrax/MSTS kompatibilní JINX0s1b
             // a zlib/SIMISA@F. FFEDIT už pro Shape není potřeba.
@@ -119,8 +116,7 @@ namespace MstsDynamicTrackConverter
             foreach (LodMeshSet set in lodSets)
                 foreach (MeshPrimitive m in set.Meshes) { result.TriangleCount += m.Indices.Count/3; result.PrimitiveCount++; }
             result.Warnings.Add("LOD z profilu: " + LodSummary(lodSets));
-            if (generateSd) result.Warnings.Add(Localizer.T("Vytvořen .sd s ESD_Alternative_Texture ( 2 ) pro zimní textury: ") + Path.GetFileNameWithoutExtension(outputPath) + ".sd");
-            else result.Warnings.Add(Localizer.T("Diagnostika OR: .sd je vypnutý; OpenRails bude testovat pouze samotný .s."));
+            result.Warnings.Add(Localizer.T("Vytvořen .sd s ESD_Alternative_Texture ( 2 ) pro zimní textury: ") + Path.GetFileNameWithoutExtension(outputPath) + ".sd");
             return result;
         }
 
