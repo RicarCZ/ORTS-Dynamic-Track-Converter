@@ -64,6 +64,9 @@ common.makeShape, getVectorByDistance, mstsShapeClass.addFaces), nový soubor Sh
   (DynaTrax-40435, -40054, -40313) 100 %.
 - Rozdíl jen v uspořádání souboru: DTC zapisuje jednu matici (vrcholy v souřadnicích
   Shape), DynaTrax matici pro každý objekt - vzhled je shodný.
+- odstraněn starý odhadovaný generátor .dpp (dělení podle úhlu s korekcí 4/3, rozpoznávání
+  pražců, vyhlazování náspu podle názvu, úprava LOD 840 -> 800, WorldScanner.BuildPathDynaTrax);
+  výstup ověřen jako bajtově shodný s verzí před úklidem.
 
 Dělení oblouků a přímých u starých .profile - přesně podle DynaTrax 0.52
 (generateCurve / generateStraight):

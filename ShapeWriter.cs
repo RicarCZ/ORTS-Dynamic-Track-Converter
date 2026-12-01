@@ -31,23 +31,10 @@ namespace MstsDynamicTrackConverter
             Dictionary<string,DppMaterial> materials = new Dictionary<string,DppMaterial>(StringComparer.OrdinalIgnoreCase);
             foreach (DppMaterial m in resolved.Materials) if (!string.IsNullOrEmpty(m.Id)) materials[m.Id] = m;
 
-            // DynaTrax keeps the visible sleeper top/base as repeated 3D geometry in the
-            // LODs where layer_t / sleeper groups are explicitly active.  The spacing comes
-            // from the profile itself; unlike 1.0.20 we keep the new DynaTrax tessellation
-            // for the longitudinal track geometry, so restoring sleepers does not bring back
-            // the old sub-metre chord grid.
-            double sleeperSpacing = DetermineSleeperSpacing(resolved);
-            double sleeperWidth = Math.Max(0.20, Math.Min(0.30, sleeperSpacing * 0.40));
-
-            // Native DynaTrax DPP stores its angular tessellation values one step finer
-            // than the angle used by the final Shape builder.  Exact same-track comparison
-            // DynaTrax-5346.s vs DTC_w-5486+14880_u62.s shows 0.3 deg DPP layers
-            // becoming ~0.4 deg in the generated Shape and 0.6 deg layers becoming
-            // ~0.8 deg.  Legacy text .profile files already contain the effective
-            // minSegAngle directly, so the 4/3 conversion is only for binary .dpp.
+            // Binární .dpp = DynaTrax 0.62 (ShapeWriter062.cs), textové .profile = DynaTrax 0.52
+            // (AddLegacyObject052). Jiný zdroj profilu generátor nemá.
             bool nativeDpp = resolved.Package != null &&
                 string.Equals(Path.GetExtension(resolved.Package.FilePath), ".dpp", StringComparison.OrdinalIgnoreCase);
-            double dppTessellationScale = nativeDpp ? (4.0 / 3.0) : 1.0;
 
             List<DppLod> lodDefs = new List<DppLod>();
             foreach (DppLod l in resolved.Lods) lodDefs.Add(l);
@@ -74,17 +61,8 @@ namespace MstsDynamicTrackConverter
 
                 if (groups.Count == 0) continue;
 
-                // DynaTrax tessellates each profile primitive independently.  Do NOT take
-                // the smallest TessellationAngle and force it on the whole LOD: that makes
-                // coarse ballast/embankment layers inherit the finer rail step and creates
-                // considerably more polygons than original DynaTrax.  Reference
-                // DynaTrax-1512.s shows both ~0.6° (~16.35 m on its curve) and ~0.3°
-                // (~8.18 m) longitudinal steps inside the same near LOD.
                 int quality = lod.Quality <= 0 ? 100 : lod.Quality;
-                Dictionary<string,List<PathSample>> pathCache = new Dictionary<string,List<PathSample>>(StringComparer.Ordinal);
-
                 Dictionary<string,MeshPrimitive> meshes = new Dictionary<string,MeshPrimitive>(StringComparer.OrdinalIgnoreCase);
-                HashSet<string> sleeperKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
                 // Binární .dpp: generování přesně podle DynaTrax 0.62 (ShapeWriter062.cs).
                 if (nativeDpp) AddDppLod062(meshes, materials, resolved, lod, track);
@@ -105,89 +83,9 @@ namespace MstsDynamicTrackConverter
                         AddLegacyObject052(meshes, materials, objectGroups, track, lod);
                 }
 
-                foreach (DppGroup g in (nativeDpp ? new List<DppGroup>() : groups))
-                {
-                    if (g.Disabled) continue;
-                    if (lod.LegacyIndex >= 0 && g.LegacyPoints != null && g.LegacyObject >= 0) continue;
-                    foreach (DppPrimitive q in g.Primitives)
-                    {
-                        if (q.Disabled || q.Vertices.Count < 2) continue;
-
-                        // Match DynaTrax: every primitive keeps its own angular subdivision.
-                        // LOD Quality degrades that primitive's native tessellation instead of
-                        // applying one global finest grid to all materials.
-                        double degrade = Math.Max(1.0, 100.0 / quality);
-                        double primitiveTess = (!float.IsNaN(q.TessellationAngle) && q.TessellationAngle > 0.00005f)
-                            ? q.TessellationAngle : Math.PI / 300.0; // legacy/default 0.6°
-                        primitiveTess *= dppTessellationScale;
-                        primitiveTess *= degrade;
-                        primitiveTess = Math.Max(Math.PI/3600.0, Math.Min(Math.PI/18.0, primitiveTess));
-
-                        // DynaTrax DPP tags 35/36 are the profile's minSegLength /
-                        // maxSegLength.  Degrade them together with minSegAngle for
-                        // middle/far LODs.  These length limits are essential on sharp
-                        // curves where an angle-only tessellator creates far too many
-                        // very short longitudinal strips.
-                        double primitiveMinLen = (!float.IsNaN(q.Param35) && q.Param35 > 0.0001f) ? q.Param35 * degrade : double.NaN;
-                        double primitiveMaxLen = (!float.IsNaN(q.Param36) && q.Param36 > 0.0001f) ? q.Param36 * degrade : double.NaN;
-
-                        string tessKey = ((long)Math.Round(primitiveTess * 1000000000.0)).ToString(Inv)
-                            + "|" + (double.IsNaN(primitiveMinLen) ? "-" : ((long)Math.Round(primitiveMinLen * 1000000.0)).ToString(Inv))
-                            + "|" + (double.IsNaN(primitiveMaxLen) ? "-" : ((long)Math.Round(primitiveMaxLen * 1000000.0)).ToString(Inv))
-                            + "|" + (quality < 100 ? "D" : "N");
-                        bool legacy052 = q.LegacySeg != null && lod.LegacyIndex >= 0;
-                        int legacyDegrade = legacy052 ? q.LegacySeg.DegradeAt(lod.LegacyIndex) : 1;
-                        if (legacy052) tessKey = "L052|" + q.LegacySeg.Key() + "|" + legacyDegrade.ToString(Inv) + "|" + (lod.LegacyIndex == 0 ? "0" : "n");
-                        List<PathSample> path;
-                        if (!pathCache.TryGetValue(tessKey, out path))
-                        {
-                            path = legacy052
-                                ? WorldScanner.BuildPathDynaTrax052(track, q.LegacySeg, legacyDegrade, lod.LegacyIndex == 0)
-                                : WorldScanner.BuildPathDynaTrax(track, primitiveTess, primitiveMinLen, primitiveMaxLen, quality < 100);
-                            if (path.Count < 2) throw new InvalidOperationException(Localizer.T("Dynamic Track nemá použitelnou délku."));
-                            pathCache[tessKey] = path;
-                        }
-
-                        DppMaterial mat = ResolveMaterial(materials, q, result);
-                        MeshPrimitive mesh = GetMesh(meshes, mat);
-
-                        // Exact DynaTrax output does NOT create one geometric sleeper box per
-                        // physical tie.  The raised 3D sleeper effect is a longitudinal profile
-                        // layer (mb_sleepertop / layer_t) whose texture provides the repeated
-                        // tie pattern.  On the same 101 m DR2 curve DynaTrax uses only 132
-                        // triangles for both sleeper-top layers, while the old explicit-repeat
-                        // implementation generated 3564.  Keep the raised profile geometry,
-                        // but extrude it continuously exactly like DynaTrax.
-                        if (IsSleeperPrimitive(g, q, mat))
-                        {
-                            string skey = g.Id + "." + q.Id + "." + mat.Id;
-                            if (sleeperKeys.Add(skey)) AddExtrusion(mesh, g, q, mat, path);
-                            continue;
-                        }
-
-                        if (q.SubType == 0 && (q.Kind == 0 || q.Kind == 1 || q.Kind == 2))
-                        {
-                            AddExtrusion(mesh, g, q, mat, path);
-                            continue;
-                        }
-                        if (q.SubType == 0 && IsContinuousTrackPrimitive(g, q))
-                        {
-                            AddExtrusion(mesh, g, q, mat, path);
-                            continue;
-                        }
-                        if (q.SubType != 0)
-                        {
-                            result.SkippedEndCaps++;
-                            continue;
-                        }
-                        result.SkippedSpecialPrimitives++;
-                        if (IsCriticalSpecial(g, q)) result.UnsupportedCriticalPrimitives++;
-                    }
-                }
-
                 LodMeshSet set = new LodMeshSet(); set.Lod = lod; set.Distance = lod.LegacyIndex >= 0
                     ? (lod.LegacyIndex == 0 ? WorldScanner.LegacyLod0Distance052(track, lod.Distance) : lod.Distance)
-                    : (nativeDpp ? Math.Max(1f, lod.Distance) : DynaTraxLodDistance(lodDefs, lod)); set.Quality = quality;
+                    : Math.Max(1f, lod.Distance); set.Quality = quality;
                 int beforeSplit = 0;
                 foreach (MeshPrimitive m in meshes.Values)
                 {
@@ -221,11 +119,8 @@ namespace MstsDynamicTrackConverter
             foreach (LodMeshSet set in lodSets)
                 foreach (MeshPrimitive m in set.Meshes) { result.TriangleCount += m.Indices.Count/3; result.PrimitiveCount++; }
             result.Warnings.Add("LOD z profilu: " + LodSummary(lodSets));
-            if (result.SleeperCount > 0) result.Warnings.Add(string.Format(Inv,Localizer.T("Vygenerované 3D pražce: přibližně {0} ks, rozteč {1:0.###} m."),result.SleeperCount,sleeperSpacing));
             if (generateSd) result.Warnings.Add(Localizer.T("Vytvořen .sd s ESD_Alternative_Texture ( 2 ) pro zimní textury: ") + Path.GetFileNameWithoutExtension(outputPath) + ".sd");
             else result.Warnings.Add(Localizer.T("Diagnostika OR: .sd je vypnutý; OpenRails bude testovat pouze samotný .s."));
-            if (result.SkippedEndCaps > 0) result.Warnings.Add(string.Format(Inv,Localizer.T("Přeskočené koncové/patch DPP plochy: {0}."),result.SkippedEndCaps));
-            if (result.SkippedSpecialPrimitives > 0) result.Warnings.Add(string.Format(Inv,Localizer.T("Nepodporovaná speciální DPP primitiva: {0}."),result.SkippedSpecialPrimitives));
             return result;
         }
 
@@ -243,25 +138,6 @@ namespace MstsDynamicTrackConverter
             for (int i = 1; i < sets.Count; i++)
                 if (vc[i] == vc[i - 1]) { sets[i - 1].Distance = sets[i].Distance; skip[i] = true; }
             for (int i = sets.Count - 1; i >= 1; i--) if (skip[i]) sets.RemoveAt(i);
-        }
-
-        private static float DynaTraxLodDistance(List<DppLod> sortedLods, DppLod lod)
-        {
-            float d = Math.Max(1f, lod == null ? 1f : lod.Distance);
-            if (sortedLods == null || lod == null || sortedLods.Count != 3) return d;
-
-            // Original DynaTrax DB profiles use 500 / 800 / 2000 m.  Some imported DPP
-            // definitions expose the middle distance as 840 m, but the generated reference
-            // Shape DynaTrax-1512.s contains an exact dlevel_selection of 800.0f.
-            // Normalize only this recognizable DynaTrax three-LOD pattern so legacy/custom
-            // profiles such as 100/400/1200 keep their own distances unchanged.
-            int idx = sortedLods.IndexOf(lod);
-            if (idx == 1 &&
-                sortedLods[0].Distance >= 450f && sortedLods[0].Distance <= 550f &&
-                sortedLods[1].Distance >= 800f && sortedLods[1].Distance <= 850f &&
-                sortedLods[2].Distance >= 1900f && sortedLods[2].Distance <= 2100f)
-                return 800f;
-            return d;
         }
 
         private static string LodSummary(List<LodMeshSet> sets)
@@ -460,20 +336,6 @@ namespace MstsDynamicTrackConverter
             return new Vec3(Math.Round((double)nx, 3), Math.Round((double)ny, 3), Math.Round((double)nz, 3));
         }
 
-        private static DppMaterial ResolveMaterial(Dictionary<string,DppMaterial> materials, DppPrimitive p, ShapeBuildResult result)
-        {
-            DppMaterial mat;
-            string id = LastPart(p.MaterialRef);
-            if (string.IsNullOrEmpty(id) || !materials.TryGetValue(id, out mat))
-            {
-                result.MissingMaterialCount++;
-                throw new InvalidDataException(string.Format(Inv,Localizer.T("Profilové primitivum '{0}' odkazuje na nenalezený materiál '{1}'. Generování bylo zastaveno, aby nevznikla kolej s náhradní chybnou texturou."),p.Id,p.MaterialRef));
-            }
-            if (string.IsNullOrEmpty(mat.Texture))
-                throw new InvalidDataException(string.Format(Inv,Localizer.T("Profilový materiál '{0}' po vyřešení dědičnosti nemá texturu. Generování bylo zastaveno."),mat.Id));
-            return mat;
-        }
-
         private static MeshPrimitive GetMesh(Dictionary<string,MeshPrimitive> meshes, DppMaterial mat)
         {
             MeshPrimitive mesh;
@@ -490,13 +352,6 @@ namespace MstsDynamicTrackConverter
         {
             if (string.IsNullOrEmpty(s)) return "";
             string[] p=s.Split('.'); return p[p.Length-1];
-        }
-
-        private static DppLod SelectNearLod(DppProfile p)
-        {
-            DppLod best=null;
-            foreach (DppLod l in p.Lods) if (best==null || l.Distance < best.Distance) best=l;
-            return best;
         }
 
         private static HashSet<string> GetActiveGroups(DppLod lod)
@@ -516,210 +371,7 @@ namespace MstsDynamicTrackConverter
             return !string.IsNullOrEmpty(s) && s.IndexOf(part, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
-        private static bool IsSleeperPrimitive(DppGroup g, DppPrimitive p, DppMaterial m)
-        {
-            if (ContainsI(p.Id, "sleeper") || ContainsI(p.MaterialRef, "sleeper") || ContainsI(m.Id, "sleeper")) return true;
-            if (ContainsI(g.Id, "layer_t")) return true; // DBTracks/USTracks tie layers
-            return false;
-        }
-
-        private static bool IsContinuousTrackPrimitive(DppGroup g, DppPrimitive p)
-        {
-            if (ContainsI(g.Id, "track") || ContainsI(g.Id, "rail") || ContainsI(g.Id, "emb")) return p.Kind >= 0 && p.Kind <= 6;
-            if (ContainsI(p.Id, "emb") || ContainsI(p.Id, "trbed") || ContainsI(p.Id, "rail")) return p.Kind >= 0 && p.Kind <= 6;
-            return false;
-        }
-
-        private static bool IsCriticalSpecial(DppGroup g, DppPrimitive p)
-        {
-            return ContainsI(g.Id, "layer_w") || ContainsI(g.Id, "wire") || ContainsI(p.Id, "wire") || ContainsI(p.Id, "hanger") || ContainsI(g.Id, "lzb") || ContainsI(p.Id, "lzb");
-        }
-
-        private static double DetermineSleeperSpacing(DppProfile p)
-        {
-            // DBTracks explicitně přepisuje rbase.RepeatA pro varianty s60/s63 atd.
-            foreach (DppGroup g in p.Groups)
-                foreach (DppPrimitive q in g.Primitives)
-                    if (string.Equals(q.Id, "rbase", StringComparison.OrdinalIgnoreCase) && !float.IsNaN(q.RepeatA) && q.RepeatA >= 0.35f && q.RepeatA <= 1.0f)
-                        return q.RepeatA;
-
-            // Základní DPP balíčky mají osminásobek rozteče v RepeatB (4.9867 m = 8 x 0.6233375 m).
-            foreach (DppGroup g in p.Groups)
-                foreach (DppPrimitive q in g.Primitives)
-                    if (IsSleeperName(g, q) && !float.IsNaN(q.RepeatB) && q.RepeatB >= 3.0f && q.RepeatB <= 8.0f)
-                        return q.RepeatB / 8.0;
-
-            foreach (DppGroup g in p.Groups)
-                foreach (DppPrimitive q in g.Primitives)
-                    if (!float.IsNaN(q.RepeatA) && q.RepeatA >= 0.35f && q.RepeatA <= 1.0f)
-                        return q.RepeatA;
-            return 0.625;
-        }
-
-        private static bool IsSleeperName(DppGroup g, DppPrimitive p)
-        {
-            return ContainsI(g.Id,"layer_t") || ContainsI(p.Id,"sleeper") || ContainsI(p.MaterialRef,"sleeper");
-        }
-
-        private static int AddRepeatedSleeper(MeshPrimitive mesh, DppGroup g, DppPrimitive p, DppMaterial mat, List<PathSample> path, double spacing, double width)
-        {
-            double total = path[path.Count-1].Distance;
-            if (total <= 0.01 || spacing <= 0.05) return 0;
-            List<List<DppVertex>> lines = SplitLines(p.Vertices);
-            if (lines.Count == 0) return 0;
-            double du, dv; GetUvAdvance(p, out du, out dv);
-            int count=0;
-
-            // Začínáme půl rozteče od konce, aby nevznikaly dvojité pražce na styku sousedních shape.
-            for (double center=spacing*0.5; center < total-spacing*0.15; center += spacing)
-            {
-                double d0=Math.Max(0,center-width*0.5), d1=Math.Min(total,center+width*0.5);
-                if (d1-d0 < 0.03) continue;
-                PathSample s0=SampleAtDistance(path,d0), s1=SampleAtDistance(path,d1);
-                foreach (List<DppVertex> line in lines)
-                {
-                    if (line.Count < 2) continue;
-                    for (int edge=0; edge<line.Count-1; edge++)
-                    {
-                        DppVertex a=line[edge], b=line[edge+1];
-                        MeshVertex a0=TransformProfileUv(a,s0,du,dv,mat);
-                        MeshVertex b0=TransformProfileUv(b,s0,du,dv,mat);
-                        MeshVertex a1=TransformProfileUv(a,s1,du,dv,mat);
-                        MeshVertex b1=TransformProfileUv(b,s1,du,dv,mat);
-
-                        // 0.5 zde stále používala geometrickou normálu každého jednotlivého
-                        // pražce. Na oblouku se proto horní plocha opticky lámala pražec po
-                        // pražci. Normálu určujeme z průřezu DynaTrax profilu stejně jako u
-                        // kontinuální koleje: horní vodorovné hrany jsou vždy (0,1,0),
-                        // boční hrany mají vlastní profilovou normálu.
-                        Vec3 localNormal=DetermineSleeperNormal(g,p,mat,a,b);
-                        a0.N=TransformProfileNormal(localNormal,s0);
-                        b0.N=a0.N;
-                        a1.N=TransformProfileNormal(localNormal,s1);
-                        b1.N=a1.N;
-                        AddSmoothQuad(mesh,a0,a1,b1,b0);
-                    }
-                }
-                count++;
-            }
-            return count;
-        }
-
-        private static Vec3 DetermineSleeperNormal(DppGroup g, DppPrimitive p, DppMaterial mat, DppVertex a, DppVertex b)
-        {
-            double dx=b.X-a.X, dy=b.Y-a.Y;
-            string pid=(p==null?"":(p.Id??"")).ToLowerInvariant();
-            string mid=(mat==null?"":(mat.Id??"")).ToLowerInvariant();
-
-            // Horní plocha pražce musí mít stejnou světelnou normálu bez ohledu na
-            // zakřivení trasy. DPP/STF profily ji používají jako čisté UP osvětlení.
-            // Vodorovnou hranu poznáme geometricky; názvy sleepertop/track_layer jsou
-            // další pojistka pro profily, které mají velmi mírně zkosenou horní hranu.
-            if (Math.Abs(dy) <= Math.Max(0.001, Math.Abs(dx)*0.03) ||
-                pid.IndexOf("sleepertop")>=0 || pid.IndexOf("track_layer")>=0 ||
-                mid.IndexOf("sleepertop")>=0)
-                return new Vec3(0,1,0);
-
-            // Bok pražce zůstává ostrý vůči horní ploše, ale je konzistentní mezi
-            // oběma konci téhož pražce a pouze se otočí podle headingu koleje.
-            return ProfileEdgeNormal(a,b);
-        }
-
-        private static PathSample SampleAtDistance(List<PathSample> path, double d)
-        {
-            if (d <= path[0].Distance) return new PathSample { X=path[0].X, Z=path[0].Z, Heading=path[0].Heading, Distance=d };
-            PathSample last=path[path.Count-1];
-            if (d >= last.Distance) return new PathSample { X=last.X, Z=last.Z, Heading=last.Heading, Distance=d };
-            int lo=0,hi=path.Count-1;
-            while (hi-lo>1)
-            {
-                int mid=(lo+hi)/2;
-                if (path[mid].Distance <= d) lo=mid; else hi=mid;
-            }
-            PathSample a=path[lo], b=path[hi];
-            double span=b.Distance-a.Distance;
-            double t=span<=1e-9?0:(d-a.Distance)/span;
-            return new PathSample {
-                X=a.X+(b.X-a.X)*t,
-                Z=a.Z+(b.Z-a.Z)*t,
-                Heading=InterpolateAngle(a.Heading,b.Heading,t),
-                Distance=d
-            };
-        }
-
-        private static double InterpolateAngle(double a, double b, double t)
-        {
-            double d=b-a;
-            while(d>Math.PI)d-=Math.PI*2;
-            while(d<-Math.PI)d+=Math.PI*2;
-            return a+d*t;
-        }
-
         private const double TunnelJoinOverlapMeters = 0.020;
-
-        private static void AddExtrusion(MeshPrimitive mesh, DppGroup g, DppPrimitive p, DppMaterial mat, List<PathSample> path)
-        {
-            // Tunelové díly jsou samostatné TrackObj. I při téměř přesném TDB joinu může
-            // po transformaci dvou nezávislých Shape vzniknout sub-pixelová štěrbina.
-            // Pouze TUBUS/TUNFLOOR proto prodloužíme o 20 mm na oba konce.
-            // Kolejnice a běžný trackbed se nepřekrývají, takže nehrozí z-fighting.
-            List<PathSample> extrusionPath = IsTunnelSeamSurface(mat)
-                ? ExtendPathEnds(path, TunnelJoinOverlapMeters)
-                : path;
-
-            List<List<DppVertex>> lines = SplitLines(p.Vertices);
-            double du, dv;
-            GetUvAdvance(p, out du, out dv);
-            foreach (List<DppVertex> line in lines)
-            {
-                if (line.Count < 2) continue;
-
-                // Skutečný DynaTrax US1 w.h.shoulders+embankment nepoužívá na zeleném
-                // tělese náspu jednu plochou normálu na každou hranu průřezu. Vnitřní
-                // vrcholy polyline mají bisektorovou (smooth) normálu. Např. referenční
-                // DynaTrax-2434.s dává na přechodu 45° svahu přibližně
-                // (-0.5432, 0.8396) a na dalším přechodu (-0.1884, 0.9821).
-                // Ballastové shoulder vrstvy mb_embankment jsou naopak záměrně plošné,
-                // proto smoothing zapínáme jen pro vlastní zelené těleso náspu.
-                bool smoothAcrossProfile = ShouldSmoothAcrossProfile(g,p,mat);
-                List<Vec3> smoothNormals = smoothAcrossProfile ? BuildSmoothProfileNormals(line) : null;
-
-                for (int edge=0; edge<line.Count-1; edge++)
-                {
-                    DppVertex a=line[edge], b=line[edge+1];
-                    Vec3 normalA, normalB;
-                    if (smoothAcrossProfile)
-                    {
-                        normalA=smoothNormals[edge];
-                        normalB=smoothNormals[edge+1];
-                    }
-                    else
-                    {
-                        Vec3 localNormal = DetermineProfileNormal(g,p,mat,a,b);
-                        normalA=localNormal;
-                        normalB=localNormal;
-                    }
-
-                    for (int i=0;i<extrusionPath.Count-1;i++)
-                    {
-                        if (extrusionPath[i+1].BreakBefore) continue; // nový úsek DynaTrax 0.52
-                        MeshVertex a0=TransformProfileUv(a,extrusionPath[i],du,dv,mat);
-                        MeshVertex b0=TransformProfileUv(b,extrusionPath[i],du,dv,mat);
-                        MeshVertex a1=TransformProfileUv(a,extrusionPath[i+1],du,dv,mat);
-                        MeshVertex b1=TransformProfileUv(b,extrusionPath[i+1],du,dv,mat);
-
-                        // Normály na stejném řezu jsou shodné a podél trasy se pouze
-                        // analyticky otáčejí podle headingu. U smooth náspu se navíc
-                        // interpolují i přes zlomy průřezu stejně jako u DynaTraxu.
-                        a0.N=TransformProfileNormal(normalA,extrusionPath[i]);
-                        b0.N=TransformProfileNormal(normalB,extrusionPath[i]);
-                        a1.N=TransformProfileNormal(normalA,extrusionPath[i+1]);
-                        b1.N=TransformProfileNormal(normalB,extrusionPath[i+1]);
-                        AddSmoothQuad(mesh,a0,a1,b1,b0);
-                    }
-                }
-            }
-        }
 
         private static bool IsTunnelSeamSurface(DppMaterial mat)
         {
@@ -751,122 +403,6 @@ namespace MstsDynamicTrackConverter
             b.Distance += overlap;
 
             return r;
-        }
-
-        private static bool ShouldSmoothAcrossProfile(DppGroup g, DppPrimitive p, DppMaterial mat)
-        {
-            string gid=(g==null?"":(g.Id??"")).ToLowerInvariant();
-            string pid=(p==null?"":(p.Id??"")).ToLowerInvariant();
-            string mid=(mat==null?"":(mat.Id??"")).ToLowerInvariant();
-
-            // mt_embgreen je vlastní zelené těleso násypu USTracks. emb_corp_* jsou
-            // jeho levá/pravá/střední část v profilech us1he/us2he/us3he. Tyto plochy
-            // DynaTrax vyhlazuje napříč sousedními hranami průřezu.
-            if (mid.IndexOf("embgreen")>=0) return true;
-            if (pid.IndexOf("emb_corp")>=0 || gid.IndexOf("emb_corp")>=0) return true;
-
-            // mb_embankment/embmt představuje ballastové rameno. Referenční 2434.s
-            // zde používá samostatné plošné normály (např. +/-0.4108,0.9117), takže
-            // tyto hrany záměrně nesléváme.
-            return false;
-        }
-
-        private static List<Vec3> BuildSmoothProfileNormals(List<DppVertex> line)
-        {
-            List<Vec3> result=new List<Vec3>();
-            if (line==null || line.Count==0) return result;
-            if (line.Count==1) { result.Add(new Vec3(0,1,0)); return result; }
-
-            List<Vec3> edges=new List<Vec3>();
-            for (int i=0;i<line.Count-1;i++) edges.Add(ProfileEdgeNormal(line[i],line[i+1]));
-
-            for (int i=0;i<line.Count;i++)
-            {
-                if (i==0) result.Add(edges[0]);
-                else if (i==line.Count-1) result.Add(edges[edges.Count-1]);
-                else
-                {
-                    // Normalizovaný součet dvou jednotkových normál = úhlová bisektora.
-                    // Přesně reprodukuje hlavní smoothing DynaTraxu na US_Emb1 tělese.
-                    Vec3 a=edges[i-1], b=edges[i];
-                    Vec3 sum=new Vec3(a.X+b.X,a.Y+b.Y,a.Z+b.Z);
-                    double len=Math.Sqrt(sum.X*sum.X+sum.Y*sum.Y+sum.Z*sum.Z);
-                    if (len<1e-8) result.Add(b); else result.Add(sum.Normalized());
-                }
-            }
-            return result;
-        }
-
-        private static Vec3 DetermineProfileNormal(DppGroup g, DppPrimitive p, DppMaterial mat, DppVertex a, DppVertex b)
-        {
-            string gid=(g==null?"":(g.Id??"")).ToLowerInvariant();
-            string pid=(p==null?"":(p.Id??"")).ToLowerInvariant();
-            string mid=(mat==null?"":(mat.Id??"")).ToLowerInvariant();
-
-            // DynaTrax/STF profily nepoužívají vždy geometrickou normálu hrany.
-            // DBTracks např. osvětluje celé štěrkové lože, horní plochy kolejnic,
-            // patu kolejnice, upevňovadla a pražce normálou (0,1,0), i když je
-            // daná hrana průřezu mírně šikmá. To zabraňuje ostrým světelným pruhům.
-            if (pid.IndexOf("trbed")>=0 || pid.IndexOf("trackbed")>=0 ||
-                pid.IndexOf("rtop")>=0 || pid.IndexOf("rbase")>=0 ||
-                pid.IndexOf("sleeper")>=0 || pid.IndexOf("track_layer")>=0 ||
-                pid.IndexOf("clamp")>=0 || mid.IndexOf("trackbed")>=0 ||
-                mid.IndexOf("sleeper")>=0 || mid.IndexOf("tclamp")>=0)
-                return new Vec3(0,1,0);
-
-            // Bok kolejnice je výjimka: v původních profilech má normálu kolmou
-            // k hraně průřezu (např. DB1 ~ +/-0.981, -0.193, 0).
-            if ((pid.IndexOf("rside")>=0 || mid.IndexOf("rside")>=0) &&
-                pid.IndexOf("rbase")<0 && pid.IndexOf("trbed")<0)
-                return ProfileEdgeNormal(a,b);
-
-            // U násypů a neznámých profilů je bezpečnější geometrická normála.
-            if (gid.IndexOf("emb")>=0 || pid.IndexOf("emb")>=0 || mid.IndexOf("emb")>=0)
-                return ProfileEdgeNormal(a,b);
-
-            return ProfileEdgeNormal(a,b);
-        }
-
-        private static Vec3 ProfileEdgeNormal(DppVertex a, DppVertex b)
-        {
-            double dx=b.X-a.X, dy=b.Y-a.Y;
-            Vec3 n=new Vec3(-dy,dx,0).Normalized();
-            return n;
-        }
-
-        private static Vec3 TransformProfileNormal(Vec3 n, PathSample p)
-        {
-            double c=Math.Cos(p.Heading), s=Math.Sin(p.Heading);
-            double ox=n.X*c-n.Z*s;
-            double oz=n.Z*c+n.X*s;
-            // TrackObj používá QDirection přímo. Předchozí verze zde navíc zapékala
-            // rotaci PI kolem Y podle interního chování DynTrackObj v TSRE5, ale po
-            // skutečném převodu do WORLD to otočilo pevný model přesně o 180°.
-            // Normálu proto ponecháme ve stejné lokální orientaci jako geometrii.
-            return new Vec3(ox,n.Y,oz).Normalized();
-        }
-
-        private static List<List<DppVertex>> SplitLines(List<DppVertex> vertices)
-        {
-            List<List<DppVertex>> lines=new List<List<DppVertex>>(); List<DppVertex> cur=new List<DppVertex>();
-            foreach (DppVertex v in vertices)
-            {
-                cur.Add(v);
-                if (v.BreakAfter) { if(cur.Count>0) lines.Add(cur); cur=new List<DppVertex>(); }
-            }
-            if(cur.Count>0) lines.Add(cur);
-            return lines;
-        }
-
-        private static void GetUvAdvance(DppPrimitive p, out double duPerMeter, out double dvPerMeter)
-        {
-            // DynaTrax DPP ukládá fyzickou periodu pro každou UV osu samostatně.
-            // Např. DBTracks rail má RepeatA ~0.623 m => U se posune o 1/0.623 na metr,
-            // trackbed má RepeatB ~4.987 m => V se posune o 1/4.987 na metr.
-            // Neurčená osa se NESMÍ domýšlet (0.2 zde používala falešných 5 m).
-            duPerMeter = (!float.IsNaN(p.RepeatA) && p.RepeatA > 0.0001f) ? 1.0 / p.RepeatA : 0.0;
-            dvPerMeter = (!float.IsNaN(p.RepeatB) && p.RepeatB > 0.0001f) ? 1.0 / p.RepeatB : 0.0;
-            if (p.InvertAlongV) dvPerMeter = -dvPerMeter;
         }
 
         private static MeshVertex TransformProfileUv(DppVertex v, PathSample p, double duPerMeter, double dvPerMeter, DppMaterial mat)
@@ -903,27 +439,6 @@ namespace MstsDynamicTrackConverter
         }
 
         private static MeshVertex Clone(MeshVertex v) { return new MeshVertex { P=v.P,N=v.N,U=v.U,V=v.V }; }
-
-        private static void AddSmoothQuad(MeshPrimitive m, MeshVertex a, MeshVertex b, MeshVertex c, MeshVertex d)
-        {
-            // Vrcholové normály jsou už připravené z DynaTrax průřezu a průběhu trasy.
-            // Zachováme je na obou trojúhelnících místo přepočtu ploché normály.
-            AddTri(m,a,b,c);
-            AddTri(m,Clone(a),Clone(c),Clone(d));
-        }
-
-        private static void AddQuad(MeshPrimitive m, MeshVertex a, MeshVertex b, MeshVertex c, MeshVertex d)
-        {
-            // Fallback pro plochy bez profilové normály: jedna normála pro celou čtyřúhelníkovou
-            // plochu. 0.3 počítala každému ze dvou trojúhelníků jinou normálu, takže byl
-            // někdy vidět diagonální světelný zlom i na rovné ploše.
-            Vec3 n1=Vec3.Cross(Vec3.Sub(b.P,a.P),Vec3.Sub(c.P,a.P));
-            Vec3 n2=Vec3.Cross(Vec3.Sub(c.P,a.P),Vec3.Sub(d.P,a.P));
-            Vec3 n=new Vec3(n1.X+n2.X,n1.Y+n2.Y,n1.Z+n2.Z).Normalized();
-            a.N=n;b.N=n;c.N=n;d.N=n;
-            AddTri(m,a,b,c);
-            AddTri(m,Clone(a),Clone(c),Clone(d));
-        }
 
         private static void AddTri(MeshPrimitive m, MeshVertex a, MeshVertex b, MeshVertex c)
         {
