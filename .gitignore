@@ -16,3 +16,6 @@ bin/
 obj/
 /profiles/*.profile
 /profiles/*.dpp
+
+# Release packages
+/release/

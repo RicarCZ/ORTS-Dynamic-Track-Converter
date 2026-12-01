@@ -105,14 +105,19 @@ Program
 - Panel Profil ukazuje, co se skutečně vygeneruje: u .dpp počty vytažených vrstev,
   koncových ploch a klonů a zvláštní prvky (trolej, LZB), u .profile počty řádků
   profile= a endshape=.
-- Titulek okna "ORTS Dynamic Track Converter 1.2".
+- Titulek okna "ORTS Dynamic Track Converter 1.2", verze 1.2.0.0 i ve vlastnostech .exe.
+- Ikona programu: opravené zaoblení spodních rohů (všechny velikosti 16-256 px).
 
 
 Sestavení a projekt
 -------------------
 - build.bat: bez BOM, kompiluje všechny *.cs, .exe nahradí jen při úspěšné
   kompilaci, pozná zamčený .exe (běžící program), celý výstup kompilátoru ukládá
-  do build_log.txt, parametr nopause pro automatické sestavení.
+  do build_log.txt, parametr nopause pro automatické sestavení. Dočasný výstup
+  kompilace je ve složce obj, takže sestavení má správný název
+  ORTS_Dynamic_Track_Converter (dříve ORTS_Dynamic_Track_Converter.build.tmp).
+- Release balíček: ORTS_Dynamic_Track_Converter_1.2.zip (program, návod v PDF,
+  README, CHANGELOG, prázdná složka profiles).
 - Projekt je na GitHubu: https://github.com/RicarCZ/ORTS-Dynamic-Track-Converter
   .exe, build_log.txt a profily (vlastní i převzaté) se do repozitáře neukládají.
 

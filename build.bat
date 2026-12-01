@@ -12,7 +12,10 @@ rem ==========================================================================
 
 set "APP=ORTS_Dynamic_Track_Converter"
 set "OUT=%APP%.exe"
-set "TMPOUT=%APP%.build.tmp.exe"
+rem docasny vystup ve slozce obj se stejnym nazvem souboru - podle nej
+rem kompilator pojmenuje sestaveni (assembly name)
+set "TMPDIR=obj"
+set "TMPOUT=%TMPDIR%\%OUT%"
 set "LOG=build_log.txt"
 set "PAUSE_AT_END=1"
 if /i "%~1"=="nopause" set "PAUSE_AT_END=0"
@@ -55,6 +58,7 @@ if exist "%OUT%" (
 )
 
 rem --- kompilace do docasneho souboru; stary .exe se nahradi jen pri uspechu -----
+if not exist "%TMPDIR%" mkdir "%TMPDIR%"
 if exist "%TMPOUT%" del /q "%TMPOUT%"
 echo Compiling...
 "%CSC%" /nologo /codepage:65001 /target:winexe /platform:anycpu /optimize+ ^
@@ -70,9 +74,11 @@ if errorlevel 1 (
   echo ERROR: could not replace %OUT%.
   goto :fail
 )
+rd "%TMPDIR%" 2>nul
 
-rem stary soubor z predchozich verzi build.bat
+rem stare soubory z predchozich verzi build.bat
 if exist build_errors.txt del /q build_errors.txt
+if exist "%APP%.build.tmp.exe" del /q "%APP%.build.tmp.exe"
 
 echo.
 findstr /i /c:"warning CS" "%LOG%" >nul && echo Build OK with compiler warnings - see %LOG%.
