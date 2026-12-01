@@ -364,7 +364,6 @@ namespace MstsDynamicTrackConverter
         public string OutputPath;
         public int TriangleCount;
         public int PrimitiveCount;
-        public int UnsupportedCriticalPrimitives;
         public readonly List<string> Warnings = new List<string>();
     }
 }

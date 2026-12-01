@@ -152,7 +152,7 @@ namespace MstsDynamicTrackConverter
         DataGridView grid=new DataGridView(); TrackPreviewPanel preview=new TrackPreviewPanel(); ProfilePreviewPanel profilePreviewTech=new ProfilePreviewPanel();
         ContextMenuStrip gridMenu=new ContextMenuStrip(), settingsMenu=new ContextMenuStrip(); ToolStripMenuItem openShapeViewerMenu=new ToolStripMenuItem(), setFfeditMenu=new ToolStripMenuItem(), setShapeViewerMenu=new ToolStripMenuItem(), languageMenu=new ToolStripMenuItem(), langAutoMenu=new ToolStripMenuItem(), langCsMenu=new ToolStripMenuItem(), langEnMenu=new ToolStripMenuItem(), langRuMenu=new ToolStripMenuItem();
         readonly Dictionary<Control,string> originalControlTexts=new Dictionary<Control,string>(); readonly Dictionary<ToolStripItem,string> originalMenuTexts=new Dictionary<ToolStripItem,string>(); readonly Dictionary<DataGridViewColumn,string> originalColumnTexts=new Dictionary<DataGridViewColumn,string>();
-        Label status=new Label(), packageInfo=new Label(), selectedCount=new Label(), tileFilterInfo=new Label(), loadPercent=new Label(); CheckBox experimental=new CheckBox(), generateSd=new CheckBox(); ProgressBar loadProgress=new ProgressBar();
+        Label status=new Label(), packageInfo=new Label(), selectedCount=new Label(), tileFilterInfo=new Label(), loadPercent=new Label(); CheckBox generateSd=new CheckBox(); ProgressBar loadProgress=new ProgressBar();
         int selectionAnchor=-1; bool bulkCheckUpdate=false, tileFilterUpdating=false;
         readonly DppCatalog catalog=new DppCatalog(); readonly List<DynTrackRecord> tracks=new List<DynTrackRecord>(); readonly HashSet<string> checkedTrackKeys=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         readonly AppSettings settings=AppSettings.Load();
@@ -260,8 +260,7 @@ namespace MstsDynamicTrackConverter
             prof.Controls.Add(UiLabel("Balíček:"),0,0); AlignField(packageBox);packageBox.DropDownStyle=ComboBoxStyle.DropDownList;packageBox.SelectedIndexChanged+=PackageChanged;prof.Controls.Add(packageBox,1,0);
             prof.Controls.Add(UiLabel("Profil:"),2,0); AlignField(profileBox);profileBox.DropDownStyle=ComboBoxStyle.DropDownList;profileBox.SelectedIndexChanged+=ProfileChanged;prof.Controls.Add(profileBox,3,0);
             Button addDpp=new Button{Text="Přidat profil...",Dock=DockStyle.Fill,Margin=new Padding(3,3,3,3)};StyleActionButton(addDpp,"load",16);addDpp.Click+=AddDpp;prof.Controls.Add(addDpp,4,0); packageInfo.Dock=DockStyle.Fill;packageInfo.TextAlign=ContentAlignment.MiddleLeft;packageInfo.Margin=new Padding(3,3,3,3);prof.Controls.Add(packageInfo,5,0);
-            experimental.Text="Povolit nepodporované prvky";experimental.Dock=DockStyle.Fill;experimental.Margin=new Padding(3,3,3,3);prof.SetColumnSpan(experimental,3);prof.Controls.Add(experimental,0,1);
-            generateSd.Text="Vytvářet .sd (DynaTrax, Alternative Texture 2)";generateSd.Checked=true;generateSd.Dock=DockStyle.Fill;generateSd.Margin=new Padding(3,3,3,3);prof.SetColumnSpan(generateSd,3);prof.Controls.Add(generateSd,3,1);
+            generateSd.Text="Vytvářet .sd (DynaTrax, Alternative Texture 2)";generateSd.Checked=true;generateSd.Dock=DockStyle.Fill;generateSd.Margin=new Padding(3,3,3,3);prof.SetColumnSpan(generateSd,3);prof.Controls.Add(generateSd,0,1);
             prof.Controls.Add(UiLabel("Čtverec:"),0,2); AlignField(tileFilterBox);tileFilterBox.DropDownStyle=ComboBoxStyle.DropDownList;tileFilterBox.SelectedIndexChanged+=TileFilterChanged;prof.Controls.Add(tileFilterBox,1,2); tileFilterInfo.Dock=DockStyle.Fill;tileFilterInfo.TextAlign=ContentAlignment.MiddleLeft;tileFilterInfo.Margin=new Padding(3,3,3,3);prof.SetColumnSpan(tileFilterInfo,4);prof.Controls.Add(tileFilterInfo,2,2);
             prof.Controls.Add(UiLabel("Stav:"),0,3); AlignField(stateFilterBox);stateFilterBox.DropDownStyle=ComboBoxStyle.DropDownList;stateFilterBox.Items.AddRange(new object[]{"Vše","Nepřevedené","Převedené"});stateFilterBox.SelectedIndex=0;stateFilterBox.SelectedIndexChanged+=StateFilterChanged;prof.Controls.Add(stateFilterBox,1,3);
             prof.Controls.Add(UiLabel("UID:"),2,3);AlignField(uidSearchBox);uidSearchBox.TextChanged+=UidSearchChanged;prof.Controls.Add(uidSearchBox,3,3);Button clearUid=new Button{Text="Vymazat UID",Dock=DockStyle.Fill,Margin=new Padding(3,3,3,3)};StyleActionButton(clearUid,"clear",16);clearUid.Click+=delegate{uidSearchBox.Clear();uidSearchBox.Focus();};prof.Controls.Add(clearUid,4,3);prof.Controls.Add(UiLabel("hledá i část UID"),5,3);
@@ -1153,8 +1152,6 @@ namespace MstsDynamicTrackConverter
                     string name=ShapeName(d,p);
                     string stagePath=Path.Combine(staged,name);
                     ShapeBuildResult r=ShapeGenerator.Generate(d,p,stagePath,ffeditBox.Text.Trim(),generateSd.Checked);
-                    if(r.UnsupportedCriticalPrimitives>0&&!experimental.Checked)
-                        throw new InvalidOperationException(string.Format(CultureInfo.InvariantCulture,Localizer.T("Profil '{0}' obsahuje zatím nepodporované speciální prvky (např. trolej/LZB). ROUTE nebyla změněna.\r\n\r\nBěžné pražce už generátor podporuje. Pro test speciálních prvků můžeš povolit experimentální režim."),p.Name));
                     names[ConversionEngine.TrackKey(d)]=name;
                     warns.AddRange(r.Warnings);
                 }
@@ -1270,7 +1267,6 @@ namespace MstsDynamicTrackConverter
                     if(IsDtcShapeName(currentBase) && !string.Equals(currentBase,name,StringComparison.OrdinalIgnoreCase))
                         oldDtcToDelete[ConversionEngine.TrackKey(d)]=currentBase;
                     ShapeBuildResult r=ShapeGenerator.Generate(d,p,stagePath,ffeditBox.Text.Trim(),generateSd.Checked);
-                    if(r.UnsupportedCriticalPrimitives>0&&!experimental.Checked)throw new InvalidOperationException(string.Format(CultureInfo.InvariantCulture,Localizer.T("Profil '{0}' obsahuje nepodporované speciální prvky."),p.Name));
                     names[ConversionEngine.TrackKey(d)]=name;warns.AddRange(r.Warnings);
                 }
                 foreach(DynTrackRecord d in sel)
